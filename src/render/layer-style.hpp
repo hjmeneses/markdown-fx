@@ -39,7 +39,7 @@ struct LayerStyle {
 	bool italic = false;
 	RgbaColor foreground = {255, 255, 255, 255};
 	double line_height = 1.2;
-	std::string align = "left"; // "left", "center", "right"
+	std::string align = "left"; // "left", "center", "right", "justify"
 
 	bool operator==(const LayerStyle &) const = default;
 };

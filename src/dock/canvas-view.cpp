@@ -30,11 +30,16 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QResizeEvent>
+#include <QTextBlockFormat>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QTextOption>
 
+#include <obs-module.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace mdfx {
@@ -59,7 +64,45 @@ QString preview_markdown_text(const Layer &layer)
 	MarkdownDocument doc = build_markdown_html(
 		layer.markdown, style, static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.width))),
 		static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.height))));
-	return QString::fromStdString(doc.html);
+	QString html = QString::fromStdString(doc.html);
+
+	// QTextDocument forces its own size on <h1>..<h6> and ignores any CSS font-size there
+	// (rule or inline), so every title previewed at ~18pt whatever the layer size. Turn the
+	// headings into paragraphs with px sizes derived from the layer font, matching the
+	// em values of the real renderer (markdown-html.cpp).
+	static const QRegularExpression open_re(QStringLiteral("<h([1-6])(?:\\s[^>]*)?>"));
+	static const QRegularExpression close_re(QStringLiteral("</h([1-6])>"));
+	html.replace(open_re, QStringLiteral("<p class=\"mdfx-qt-h\\1\">"));
+	html.replace(close_re, QStringLiteral("</p>"));
+
+	struct HeadingCss {
+		int level;
+		double em;
+		double margin_em;
+		int weight;
+	};
+	static constexpr HeadingCss kHeadings[] = {
+		{1, 2.0, 0.3, 800}, {2, 1.5, 0.35, 700}, {3, 1.25, 0.4, 700},
+		{4, 1.0, 0.5, 700}, {5, 1.0, 0.5, 700}, {6, 1.0, 0.5, 700},
+	};
+	const double base = static_cast<double>(layer.style.font_size);
+	QString css;
+	for (const auto &h : kHeadings) {
+		const double size = base * h.em;
+		// .mdfx-layer p.x outranks the template's ".mdfx-layer p" margin rule
+		css += QStringLiteral(".mdfx-layer p.mdfx-qt-h%1{font-size:%2px;margin-top:%3px;margin-bottom:%3px;font-weight:%4;}\n")
+			       .arg(h.level)
+			       .arg(std::lround(size))
+			       .arg(std::lround(size * h.margin_em))
+			       .arg(h.weight);
+	}
+	html.replace(QStringLiteral("</style>"), css + QStringLiteral("</style>"));
+	return html;
+}
+
+bool is_blank(const std::string &s)
+{
+	return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isspace(c) != 0; });
 }
 
 QString fx_badge_summary(const std::string &markdown)
@@ -98,6 +141,12 @@ void LayerItem::syncFromLayer(const Layer &layer, bool locked, bool selected)
 	selected_ = selected;
 	setPos(layer.rect.x, layer.rect.y);
 	setVisible(true);
+	update();
+}
+
+void LayerItem::viewScaleChanged()
+{
+	prepareGeometryChange();
 	update();
 }
 
@@ -178,14 +227,42 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	painter->save();
 	painter->setOpacity(std::clamp(layer_.opacity, 0.05, 1.0));
 
-	// Render lightweight HTML preview inside layer rect
 	painter->save();
 	painter->setClipRect(box);
-	QTextDocument doc;
-	doc.setDocumentMargin(0.0);
-	doc.setTextWidth(layer_.rect.width);
-	doc.setHtml(preview_markdown_text(layer_));
-	doc.drawContents(painter, box);
+	if (!layer_.placeholder.empty() && is_blank(layer_.markdown)) {
+		// PowerPoint-style prompt in the layer's own font; only the dock shows it.
+		QFont f(QString::fromStdString(layer_.style.font_family));
+		f.setPixelSize(std::max(1, layer_.style.font_size));
+		f.setWeight(static_cast<QFont::Weight>(std::clamp(layer_.style.font_weight, 100, 900)));
+		f.setItalic(layer_.style.italic);
+		painter->setFont(f);
+		painter->setPen(QColor(255, 255, 255, 110));
+		Qt::Alignment h = Qt::AlignLeft;
+		if (layer_.style.align == "center")
+			h = Qt::AlignHCenter;
+		else if (layer_.style.align == "right")
+			h = Qt::AlignRight;
+		else if (layer_.style.align == "justify")
+			h = Qt::AlignJustify;
+		const Qt::Alignment v = (layer_.placeholder == "title") ? Qt::AlignVCenter : Qt::AlignTop;
+		const char *key = (layer_.placeholder == "title") ? "Dock.PlaceholderTitle" : "Dock.PlaceholderBody";
+		painter->drawText(box, static_cast<int>(h | v) | Qt::TextWordWrap, QString::fromUtf8(obs_module_text(key)));
+	} else {
+		// Render lightweight HTML preview inside layer rect
+		QTextDocument doc;
+		doc.setDocumentMargin(0.0);
+		doc.setTextWidth(layer_.rect.width);
+		doc.setHtml(preview_markdown_text(layer_));
+		if (layer_.style.align == "justify") {
+			// Qt's CSS parser drops "text-align: justify"; set it on the blocks directly.
+			QTextCursor cur(&doc);
+			cur.select(QTextCursor::Document);
+			QTextBlockFormat bf;
+			bf.setAlignment(Qt::AlignJustify);
+			cur.mergeBlockFormat(bf);
+		}
+		doc.drawContents(painter, box);
+	}
 	painter->restore();
 
 	painter->restore();
@@ -375,6 +452,9 @@ void LayerItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
 CanvasView::CanvasView(QWidget *parent) : QGraphicsView(parent)
 {
 	scene_ = new QGraphicsScene(this);
+	// Few items, and their bounding rect follows the view zoom: a BSP index can keep stale
+	// entries for deleted layers and paint a dangling item (crash when switching sources).
+	scene_->setItemIndexMethod(QGraphicsScene::NoIndex);
 	setScene(scene_);
 	setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 	setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
@@ -449,6 +529,8 @@ void CanvasView::fitCanvas()
 	const qreal ch = static_cast<qreal>(comp_.canvas_height);
 	const qreal pad = std::max(cw, ch) * 0.04;
 	fitInView(QRectF(-pad, -pad, cw + pad * 2.0, ch + pad * 2.0), Qt::KeepAspectRatio);
+	for (auto &[id, item] : items_)
+		item->viewScaleChanged();
 }
 
 LayerRect CanvasView::snapMove(const std::string &id, const LayerRect &candidate, bool disable_snap)

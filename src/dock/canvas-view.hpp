@@ -54,6 +54,8 @@ public:
 	LayerItem(const Layer &layer, bool locked, CanvasView *view);
 
 	void syncFromLayer(const Layer &layer, bool locked, bool selected);
+	// boundingRect() depends on the view zoom (handle size): call when the view transform changes.
+	void viewScaleChanged();
 	const std::string &layerId() const { return id_; }
 	LayerRect currentRect() const;
 
