@@ -72,14 +72,16 @@ void measure_ink(HeadingSurface &surf)
 	surf.ink_y = y0;
 	surf.ink_w = x1 - x0 + 1;
 	surf.ink_h = y1 - y0 + 1;
-	auto chan = [&](double v) { return static_cast<uint8_t>(std::clamp(v / sa * 255.0, 0.0, 255.0)); };
+	auto chan = [&](double v) {
+		return static_cast<uint8_t>(std::clamp(v / sa * 255.0, 0.0, 255.0));
+	};
 	surf.ink_r = chan(sr);
 	surf.ink_g = chan(sg);
 	surf.ink_b = chan(sb);
 }
 
-bool render_layered_document(litehtml::document_container &container, const MarkdownDocument &md_doc,
-			     uint32_t width, uint32_t height, const RasterizeDocFn &rasterize, LayeredRenderOutput &out)
+bool render_layered_document(litehtml::document_container &container, const MarkdownDocument &md_doc, uint32_t width,
+			     uint32_t height, const RasterizeDocFn &rasterize, LayeredRenderOutput &out)
 {
 	auto doc = litehtml::document::createFromString(md_doc.html.c_str(), &container);
 	if (!doc || !doc->root())

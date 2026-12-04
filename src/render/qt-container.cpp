@@ -180,7 +180,10 @@ public:
 		p->drawText(QPointF(pos.x, pos.y + f->ascent), QString::fromUtf8(text));
 	}
 
-	int pt_to_px(int pt) const override { return static_cast<int>(std::lround(static_cast<double>(pt) * 96.0 / 72.0)); }
+	int pt_to_px(int pt) const override
+	{
+		return static_cast<int>(std::lround(static_cast<double>(pt) * 96.0 / 72.0));
+	}
 
 	int get_default_font_size() const override { return 16; }
 

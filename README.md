@@ -56,7 +56,10 @@ Con OBS cerrado, copia `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` a `C:\P
 
 ## Plataformas
 
-Hoy el dibujo usa Direct2D y DirectWrite, así que funciona solo en **Windows**. La versión para macOS y Linux (dibujo con QPainter, descargas con libcurl) está en la rama [`cross-platform`](https://github.com/hjmeneses/markdown-fx/tree/cross-platform).
+- **Windows:** dibuja con Direct2D y DirectWrite, y descarga las fuentes con WinHTTP.
+- **macOS y Linux:** dibujan con QPainter y descargan con libcurl. Se compilan en CI. En Linux (Ubuntu 26.04) se probó el render y la descarga de fuentes fuera de OBS; todavía falta probarlo dentro de OBS en Linux y en una Mac.
+
+La forma de dibujar se elige al compilar con `-DMDFX_RENDERER=d2d` o `qt`. `qt` también funciona en Windows.
 
 ## Transparencia y uso de IA
 
@@ -78,7 +81,7 @@ A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and anima
 
 **Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. There are no published builds yet.
 
-**Platforms:** rendering currently uses Direct2D/DirectWrite, so it is **Windows only**. The macOS and Linux version (QPainter rendering, libcurl downloads) lives in the [`cross-platform`](https://github.com/hjmeneses/markdown-fx/tree/cross-platform) branch.
+**Platforms:** Windows renders with Direct2D/DirectWrite and downloads fonts with WinHTTP. macOS and Linux render with QPainter and download with libcurl; they are built in CI, and on Linux (Ubuntu 26.04) rendering and font downloads were tested outside OBS, but they still need a try inside OBS on Linux and on a Mac. Pick the renderer at build time with `-DMDFX_RENDERER=d2d` or `qt` (`qt` also works on Windows).
 
 ### Development Transparency & AI Disclosure
 

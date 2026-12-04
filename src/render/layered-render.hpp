@@ -33,8 +33,8 @@ namespace mdfx {
 using RasterizeDocFn = std::function<bool(const litehtml::document::ptr &doc, uint32_t bmp_w, uint32_t bmp_h,
 					  int draw_offset_x, int draw_offset_y, RenderedBitmap &out)>;
 
-bool render_layered_document(litehtml::document_container &container, const MarkdownDocument &md_doc,
-			     uint32_t width, uint32_t height, const RasterizeDocFn &rasterize, LayeredRenderOutput &out);
+bool render_layered_document(litehtml::document_container &container, const MarkdownDocument &md_doc, uint32_t width,
+			     uint32_t height, const RasterizeDocFn &rasterize, LayeredRenderOutput &out);
 
 // Tight ink bounds and alpha-weighted average straight color of a premultiplied BGRA heading bitmap.
 void measure_ink(HeadingSurface &surf);
