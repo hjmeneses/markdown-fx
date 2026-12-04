@@ -34,7 +34,9 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QTextDocument>
 #include <QTextOption>
 
+#include <obs-module.h>
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 
 namespace mdfx {
@@ -90,6 +92,11 @@ QString preview_markdown_text(const Layer &layer)
 	}
 	html.replace(QStringLiteral("</style>"), css + QStringLiteral("</style>"));
 	return html;
+}
+
+bool is_blank(const std::string &s)
+{
+	return std::all_of(s.begin(), s.end(), [](unsigned char c) { return std::isspace(c) != 0; });
 }
 
 QString fx_badge_summary(const std::string &markdown)
@@ -214,14 +221,32 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	painter->save();
 	painter->setOpacity(std::clamp(layer_.opacity, 0.05, 1.0));
 
-	// Render lightweight HTML preview inside layer rect
 	painter->save();
 	painter->setClipRect(box);
-	QTextDocument doc;
-	doc.setDocumentMargin(0.0);
-	doc.setTextWidth(layer_.rect.width);
-	doc.setHtml(preview_markdown_text(layer_));
-	doc.drawContents(painter, box);
+	if (!layer_.placeholder.empty() && is_blank(layer_.markdown)) {
+		// PowerPoint-style prompt in the layer's own font; only the dock shows it.
+		QFont f(QString::fromStdString(layer_.style.font_family));
+		f.setPixelSize(std::max(1, layer_.style.font_size));
+		f.setWeight(static_cast<QFont::Weight>(std::clamp(layer_.style.font_weight, 100, 900)));
+		f.setItalic(layer_.style.italic);
+		painter->setFont(f);
+		painter->setPen(QColor(255, 255, 255, 110));
+		Qt::Alignment h = Qt::AlignLeft;
+		if (layer_.style.align == "center")
+			h = Qt::AlignHCenter;
+		else if (layer_.style.align == "right")
+			h = Qt::AlignRight;
+		const Qt::Alignment v = (layer_.placeholder == "title") ? Qt::AlignVCenter : Qt::AlignTop;
+		const char *key = (layer_.placeholder == "title") ? "Dock.PlaceholderTitle" : "Dock.PlaceholderBody";
+		painter->drawText(box, static_cast<int>(h | v) | Qt::TextWordWrap, QString::fromUtf8(obs_module_text(key)));
+	} else {
+		// Render lightweight HTML preview inside layer rect
+		QTextDocument doc;
+		doc.setDocumentMargin(0.0);
+		doc.setTextWidth(layer_.rect.width);
+		doc.setHtml(preview_markdown_text(layer_));
+		doc.drawContents(painter, box);
+	}
 	painter->restore();
 
 	painter->restore();

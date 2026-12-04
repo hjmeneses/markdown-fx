@@ -316,9 +316,47 @@ Composition default_composition(uint32_t width, uint32_t height)
 	comp.canvas_width = std::clamp(width, 64u, kMaxCanvasSize);
 	comp.canvas_height = std::clamp(height, 64u, kMaxCanvasSize);
 	comp.background = {0, 0, 0, 0};
-	comp.layers.push_back(make_title_layer(comp.canvas_width, comp.canvas_height));
-	comp.layers.push_back(make_table_layer(comp.canvas_width, comp.canvas_height));
+	comp.layers.push_back(make_title_placeholder(comp.canvas_width, comp.canvas_height));
+	comp.layers.push_back(make_body_placeholder(comp.canvas_width, comp.canvas_height));
 	return comp;
+}
+
+Layer make_title_placeholder(uint32_t canvas_w, uint32_t canvas_h)
+{
+	const double sx = static_cast<double>(canvas_w) / 1920.0;
+	const double sy = static_cast<double>(canvas_h) / 1080.0;
+	Layer l;
+	l.id = generate_layer_id("layer");
+	l.name = "Título";
+	l.placeholder = "title";
+	l.rect = {std::round(160.0 * sx), std::round(90.0 * sy), std::round(1600.0 * sx), std::round(200.0 * sy)};
+	l.style.font_family = "Segoe UI";
+	l.style.font_size = std::clamp(static_cast<int>(std::lround(88.0 * sy)), 16, 256);
+	l.style.font_weight = 700;
+	l.style.italic = false;
+	l.style.foreground = {255, 255, 255, 255};
+	l.style.line_height = 1.15;
+	l.style.align = "center";
+	return l;
+}
+
+Layer make_body_placeholder(uint32_t canvas_w, uint32_t canvas_h)
+{
+	const double sx = static_cast<double>(canvas_w) / 1920.0;
+	const double sy = static_cast<double>(canvas_h) / 1080.0;
+	Layer l;
+	l.id = generate_layer_id("layer");
+	l.name = "Texto";
+	l.placeholder = "body";
+	l.rect = {std::round(160.0 * sx), std::round(330.0 * sy), std::round(1600.0 * sx), std::round(660.0 * sy)};
+	l.style.font_family = "Segoe UI";
+	l.style.font_size = std::clamp(static_cast<int>(std::lround(44.0 * sy)), 14, 256);
+	l.style.font_weight = 400;
+	l.style.italic = false;
+	l.style.foreground = {240, 240, 240, 255};
+	l.style.line_height = 1.3;
+	l.style.align = "left";
+	return l;
 }
 
 namespace {
@@ -463,6 +501,12 @@ bool parse_composition_json_impl(const std::string &json_str, Composition &out, 
 			l.visible = lj.value("visible", true);
 			l.locked = lj.value("locked", false);
 
+			if (lj.contains("placeholder") && lj["placeholder"].is_string()) {
+				const std::string ph = lj["placeholder"].get<std::string>();
+				if (ph == "title" || ph == "body")
+					l.placeholder = ph;
+			}
+
 			if (lj.contains("groupId") && lj["groupId"].is_string()) {
 				const std::string gid = lj["groupId"].get<std::string>();
 				for (const auto &g : comp.groups) {
@@ -539,6 +583,8 @@ std::string serialize_composition_json(const Composition &comp)
 			lj["groupId"] = nullptr;
 		else
 			lj["groupId"] = l.group_id;
+		if (!l.placeholder.empty())
+			lj["placeholder"] = l.placeholder;
 		jlayers.push_back(std::move(lj));
 	}
 	j["layers"] = std::move(jlayers);

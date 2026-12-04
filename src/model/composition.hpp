@@ -51,6 +51,8 @@ struct Layer {
 	bool visible = true;
 	bool locked = false;
 	std::string group_id; // empty = null
+	// PowerPoint-style prompt shown in the dock while markdown is empty: "title", "body" or "".
+	std::string placeholder;
 
 	bool operator==(const Layer &) const = default;
 };
@@ -89,6 +91,9 @@ Layer make_title_layer(uint32_t canvas_w, uint32_t canvas_h);
 Layer make_subtitle_layer(uint32_t canvas_w, uint32_t canvas_h);
 Layer make_text_layer(uint32_t canvas_w, uint32_t canvas_h);
 Layer make_table_layer(uint32_t canvas_w, uint32_t canvas_h);
+// Empty layers for a new source ("Title and Content" layout): the dock shows a prompt, OBS draws nothing.
+Layer make_title_placeholder(uint32_t canvas_w, uint32_t canvas_h);
+Layer make_body_placeholder(uint32_t canvas_w, uint32_t canvas_h);
 
 bool parse_composition_json(const std::string &json_str, Composition &out, std::string *error = nullptr);
 std::string serialize_composition_json(const Composition &comp);
