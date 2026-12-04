@@ -43,9 +43,10 @@ QString T(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
-// Alignment glyph: four lines aligned left / center / right.
+// Alignment glyph: four lines aligned left / center / right, or full width (justify).
 QIcon align_icon(Qt::Alignment a)
 {
+	const bool justify = (a & Qt::AlignJustify) == Qt::AlignJustify;
 	QPixmap pm(18 * 2, 18 * 2);
 	pm.setDevicePixelRatio(2.0);
 	pm.fill(Qt::transparent);
@@ -55,7 +56,8 @@ QIcon align_icon(Qt::Alignment a)
 	p.setPen(pen);
 	const double widths[] = {12, 8, 12, 6};
 	for (int i = 0; i < 4; ++i) {
-		const double w = widths[i];
+		// justify: every line full width except the last, like a justified paragraph
+		const double w = justify ? (i < 3 ? 12.0 : 7.0) : widths[i];
 		double x0 = 3;
 		if (a & Qt::AlignHCenter)
 			x0 = 9 - w / 2;
@@ -188,9 +190,11 @@ ContextToolbar::ContextToolbar(QWidget *parent) : QFrame(parent)
 	align_left_->setIcon(align_icon(Qt::AlignLeft));
 	align_center_->setIcon(align_icon(Qt::AlignHCenter));
 	align_right_->setIcon(align_icon(Qt::AlignRight));
+	align_justify_ = tool(QString(), T("Source.Align.Justify"), this, true);
+	align_justify_->setIcon(align_icon(Qt::AlignJustify));
 	auto *alignGroup = new QButtonGroup(this);
 	alignGroup->setExclusive(true);
-	for (auto *b : {align_left_, align_center_, align_right_}) {
+	for (auto *b : {align_left_, align_center_, align_right_, align_justify_}) {
 		alignGroup->addButton(b);
 		rowB->addWidget(b);
 	}
@@ -241,6 +245,7 @@ ContextToolbar::ContextToolbar(QWidget *parent) : QFrame(parent)
 	connect(align_left_, &QToolButton::clicked, this, [this] { emit alignChosen("left"); });
 	connect(align_center_, &QToolButton::clicked, this, [this] { emit alignChosen("center"); });
 	connect(align_right_, &QToolButton::clicked, this, [this] { emit alignChosen("right"); });
+	connect(align_justify_, &QToolButton::clicked, this, [this] { emit alignChosen("justify"); });
 	connect(effects_, &QToolButton::clicked, this, &ContextToolbar::effectsClicked);
 	connect(code_, &QToolButton::clicked, this, &ContextToolbar::markdownClicked);
 	connect(position_, &QToolButton::clicked, this, [this] { popover_->popupBelow(position_); });
@@ -261,6 +266,7 @@ void ContextToolbar::setLayer(const Layer &layer)
 	align_left_->setChecked(layer.style.align == "left");
 	align_center_->setChecked(layer.style.align == "center");
 	align_right_->setChecked(layer.style.align == "right");
+	align_justify_->setChecked(layer.style.align == "justify");
 	popover_->setLayer(layer);
 	syncing_ = false;
 }

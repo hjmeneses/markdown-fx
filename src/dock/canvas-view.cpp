@@ -31,6 +31,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QTextBlockFormat>
+#include <QTextCursor>
 #include <QTextDocument>
 #include <QTextOption>
 
@@ -236,6 +238,8 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 			h = Qt::AlignHCenter;
 		else if (layer_.style.align == "right")
 			h = Qt::AlignRight;
+		else if (layer_.style.align == "justify")
+			h = Qt::AlignJustify;
 		const Qt::Alignment v = (layer_.placeholder == "title") ? Qt::AlignVCenter : Qt::AlignTop;
 		const char *key = (layer_.placeholder == "title") ? "Dock.PlaceholderTitle" : "Dock.PlaceholderBody";
 		painter->drawText(box, static_cast<int>(h | v) | Qt::TextWordWrap, QString::fromUtf8(obs_module_text(key)));
@@ -245,6 +249,14 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 		doc.setDocumentMargin(0.0);
 		doc.setTextWidth(layer_.rect.width);
 		doc.setHtml(preview_markdown_text(layer_));
+		if (layer_.style.align == "justify") {
+			// Qt's CSS parser drops "text-align: justify"; set it on the blocks directly.
+			QTextCursor cur(&doc);
+			cur.select(QTextCursor::Document);
+			QTextBlockFormat bf;
+			bf.setAlignment(Qt::AlignJustify);
+			cur.mergeBlockFormat(bf);
+		}
 		doc.drawContents(painter, box);
 	}
 	painter->restore();

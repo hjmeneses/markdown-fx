@@ -92,6 +92,7 @@ private:
 	QToolButton *align_left_ = nullptr;
 	QToolButton *align_center_ = nullptr;
 	QToolButton *align_right_ = nullptr;
+	QToolButton *align_justify_ = nullptr;
 	QToolButton *effects_ = nullptr;
 	QToolButton *position_ = nullptr;
 	QToolButton *code_ = nullptr;
