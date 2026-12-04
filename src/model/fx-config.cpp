@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "fx-config.hpp"
 
 #include <algorithm>
+#include <cctype>
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
@@ -32,16 +33,86 @@ struct ParamSpec {
 	float min_val;
 	float max_val;
 	float def_val;
+	float FxConfig::*field;
 };
 
 constexpr ParamSpec kParams[] = {
-	{"speed", 0.0f, 10.0f, 0.33f},
-	{"glow", 0.0f, 1.0f, 0.25f},
-	{"amplitude", 0.0f, 64.0f, 8.0f},
-	{"frequency", 0.0f, 4.0f, 2.0f},
-	{"phase", 0.0f, 1.0f, 0.0f},
+	{"speed", 0.0f, 10.0f, 0.33f, &FxConfig::speed},
+	{"glow", 0.0f, 1.0f, 0.25f, &FxConfig::glow},
+	{"amplitude", 0.0f, 64.0f, 8.0f, &FxConfig::amplitude},
+	{"frequency", 0.0f, 4.0f, 2.0f, &FxConfig::frequency},
+	{"phase", 0.0f, 1.0f, 0.0f, &FxConfig::phase},
+	{"glitch", 0.0f, 1.0f, 0.5f, &FxConfig::glitch},
+	{"stroke", 0.5f, 12.0f, 2.0f, &FxConfig::stroke},
+	{"echo", 0.0f, 64.0f, 10.0f, &FxConfig::echo},
+	{"shadow", 0.0f, 1.0f, 0.5f, &FxConfig::shadow},
+};
+constexpr uint32_t kDefaultBg = 0x000000B3u;
+
+struct EffectSpec {
+	const char *name;
+	int rank;
 };
 
+constexpr EffectSpec kEffects[] = {
+	{"wavy", 0},  {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},
+	{"echo", 4},  {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},   {"glass", 7},
+};
+constexpr int kRankCount = 8;
+
+void enable_effect(FxConfig &cfg, const std::string &name)
+{
+	if (name == "wavy")
+		cfg.has_wavy = true;
+	else if (name == "glitch")
+		cfg.has_glitch = true;
+	else if (name == "rainbow")
+		cfg.color_fx = ColorFx::Rainbow;
+	else if (name == "aurora")
+		cfg.color_fx = ColorFx::Aurora;
+	else if (name == "hollow")
+		cfg.has_hollow = true;
+	else if (name == "pulse")
+		cfg.has_pulse = true;
+	else if (name == "echo")
+		cfg.has_echo = true;
+	else if (name == "glow")
+		cfg.has_glow = true;
+	else if (name == "neon")
+		cfg.has_neon = true;
+	else if (name == "lift")
+		cfg.has_lift = true;
+	else if (name == "pill")
+		cfg.backdrop = BackdropFx::Pill;
+	else if (name == "glass")
+		cfg.backdrop = BackdropFx::Glass;
+}
+
+// "#RGB", "#RRGGBB" or "#RRGGBBAA" -> 0xRRGGBBAA
+bool parse_hex_color(const std::string &s, uint32_t &out)
+{
+	if (s.size() < 2 || s[0] != '#')
+		return false;
+	std::string hex = s.substr(1);
+	for (char ch : hex)
+		if (!std::isxdigit(static_cast<unsigned char>(ch)))
+			return false;
+	if (hex.size() == 3)
+		hex = {hex[0], hex[0], hex[1], hex[1], hex[2], hex[2]};
+	if (hex.size() == 6)
+		hex += "FF";
+	if (hex.size() != 8)
+		return false;
+	out = static_cast<uint32_t>(std::strtoul(hex.c_str(), nullptr, 16));
+	return true;
+}
+
+std::string format_hex_color(uint32_t c)
+{
+	char buf[16];
+	std::snprintf(buf, sizeof(buf), "#%08X", c);
+	return buf;
+}
 std::string trim(const std::string &s)
 {
 	size_t b = 0;
@@ -86,7 +157,7 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 	auto fx_it = attrs.find("fx");
 	if (fx_it != attrs.end()) {
 		const std::string &fx_str = fx_it->second;
-		bool has_group[4] = {false, false, false, false};
+		bool has_group[kRankCount] = {};
 		int last_rank = -1;
 		int count = 0;
 
@@ -97,14 +168,9 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 				trim(plus == std::string::npos ? fx_str.substr(pos) : fx_str.substr(pos, plus - pos));
 			if (!name.empty()) {
 				int rank = -1;
-				if (name == "wavy")
-					rank = 0;
-				else if (name == "rainbow" || name == "aurora")
-					rank = 1;
-				else if (name == "pulse")
-					rank = 2;
-				else if (name == "glow")
-					rank = 3;
+				for (const auto &e : kEffects)
+					if (name == e.name)
+						rank = e.rank;
 
 				if (rank < 0) {
 					res.diags.push_back({"warn", "Efecto desconocido: " + name});
@@ -112,23 +178,14 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 					res.diags.push_back({"warn", name + ": efecto duplicado en el mismo grupo"});
 				} else if (rank < last_rank) {
 					res.diags.push_back({"warn", name + ": orden no soportado (va antes en la cadena)"});
-				} else if (count >= 4) {
-					res.diags.push_back({"warn", "Máximo 4 efectos"});
+				} else if (count >= kMaxFxEffects) {
+					res.diags.push_back({"warn", "Máximo " + std::to_string(kMaxFxEffects) + " efectos"});
 					break;
 				} else {
 					has_group[rank] = true;
 					last_rank = rank;
 					++count;
-					if (name == "wavy")
-						res.config.has_wavy = true;
-					else if (name == "rainbow")
-						res.config.color_fx = ColorFx::Rainbow;
-					else if (name == "aurora")
-						res.config.color_fx = ColorFx::Aurora;
-					else if (name == "pulse")
-						res.config.has_pulse = true;
-					else if (name == "glow")
-						res.config.has_glow = true;
+					enable_effect(res.config, name);
 				}
 			}
 			if (plus == std::string::npos)
@@ -137,11 +194,12 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 		}
 	}
 
-	auto apply_param = [&](const ParamSpec &spec, float &target) {
+	for (const auto &spec : kParams) {
+		float &target = res.config.*(spec.field);
 		auto it = attrs.find(spec.name);
 		if (it == attrs.end()) {
 			target = spec.def_val;
-			return;
+			continue;
 		}
 		float v = 0.0f;
 		if (!parse_finite_float(it->second, v) || v < spec.min_val || v > spec.max_val) {
@@ -150,40 +208,63 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 		} else {
 			target = v;
 		}
-	};
+	}
 
-	apply_param(kParams[0], res.config.speed);
-	apply_param(kParams[1], res.config.glow);
-	apply_param(kParams[2], res.config.amplitude);
-	apply_param(kParams[3], res.config.frequency);
-	apply_param(kParams[4], res.config.phase);
+	if (auto it = attrs.find("bg"); it != attrs.end()) {
+		if (!parse_hex_color(it->second, res.config.bg)) {
+			res.diags.push_back({"warn", "bg=" + it->second + " no es un color #RRGGBB[AA]"});
+			res.config.bg = kDefaultBg;
+		}
+	}
 
 	for (const auto &[k, _] : attrs) {
-		if (k == "fx" || k == "speed" || k == "glow" || k == "amplitude" || k == "frequency" || k == "phase")
+		if (k == "fx" || k == "bg")
 			continue;
-		res.diags.push_back({"warn", "Parámetro desconocido: " + k});
+		bool known = false;
+		for (const auto &spec : kParams)
+			known = known || k == spec.name;
+		if (!known)
+			res.diags.push_back({"warn", "Parámetro desconocido: " + k});
 	}
 
 	return res;
 }
 
+std::vector<std::string> fx_chain_names(const FxConfig &cfg)
+{
+	std::vector<std::string> chain;
+	if (cfg.has_wavy)
+		chain.emplace_back("wavy");
+	else if (cfg.has_glitch)
+		chain.emplace_back("glitch");
+	if (cfg.color_fx == ColorFx::Rainbow)
+		chain.emplace_back("rainbow");
+	else if (cfg.color_fx == ColorFx::Aurora)
+		chain.emplace_back("aurora");
+	if (cfg.has_hollow)
+		chain.emplace_back("hollow");
+	if (cfg.has_pulse)
+		chain.emplace_back("pulse");
+	if (cfg.has_echo)
+		chain.emplace_back("echo");
+	if (cfg.has_glow)
+		chain.emplace_back("glow");
+	else if (cfg.has_neon)
+		chain.emplace_back("neon");
+	if (cfg.has_lift)
+		chain.emplace_back("lift");
+	if (cfg.backdrop == BackdropFx::Pill)
+		chain.emplace_back("pill");
+	else if (cfg.backdrop == BackdropFx::Glass)
+		chain.emplace_back("glass");
+	return chain;
+}
 std::string format_fx_annotation(const FxConfig &cfg)
 {
 	if (!cfg.active())
 		return {};
 
-	std::vector<std::string> chain;
-	if (cfg.has_wavy)
-		chain.emplace_back("wavy");
-	if (cfg.color_fx == ColorFx::Rainbow)
-		chain.emplace_back("rainbow");
-	else if (cfg.color_fx == ColorFx::Aurora)
-		chain.emplace_back("aurora");
-	if (cfg.has_pulse)
-		chain.emplace_back("pulse");
-	if (cfg.has_glow)
-		chain.emplace_back("glow");
-
+	const auto chain = fx_chain_names(cfg);
 	std::ostringstream oss;
 	oss << "{fx=";
 	for (size_t i = 0; i < chain.size(); ++i) {
@@ -192,17 +273,21 @@ std::string format_fx_annotation(const FxConfig &cfg)
 		oss << chain[i];
 	}
 
-	const bool uses_speed = cfg.has_wavy || cfg.color_fx != ColorFx::None || cfg.has_pulse;
-	if (uses_speed && std::fabs(cfg.speed - 0.33f) > 1e-4f)
-		oss << " speed=" << format_number(cfg.speed);
-	if (cfg.has_glow && std::fabs(cfg.glow - 0.25f) > 1e-4f)
-		oss << " glow=" << format_number(cfg.glow);
-	if (cfg.has_wavy && std::fabs(cfg.amplitude - 8.0f) > 1e-4f)
-		oss << " amplitude=" << format_number(cfg.amplitude);
-	if (cfg.has_wavy && std::fabs(cfg.frequency - 2.0f) > 1e-4f)
-		oss << " frequency=" << format_number(cfg.frequency);
-	if (cfg.has_wavy && std::fabs(cfg.phase - 0.0f) > 1e-4f)
-		oss << " phase=" << format_number(cfg.phase);
+	auto put = [&](bool used, const char *name, float v, float def) {
+		if (used && std::fabs(v - def) > 1e-4f)
+			oss << ' ' << name << '=' << format_number(v);
+	};
+	put(cfg.animated(), "speed", cfg.speed, 0.33f);
+	put(cfg.has_glow || cfg.has_neon, "glow", cfg.glow, 0.25f);
+	put(cfg.has_wavy, "amplitude", cfg.amplitude, 8.0f);
+	put(cfg.has_wavy, "frequency", cfg.frequency, 2.0f);
+	put(cfg.has_wavy, "phase", cfg.phase, 0.0f);
+	put(cfg.has_glitch, "glitch", cfg.glitch, 0.5f);
+	put(cfg.has_hollow, "stroke", cfg.stroke, 2.0f);
+	put(cfg.has_echo, "echo", cfg.echo, 10.0f);
+	put(cfg.has_lift, "shadow", cfg.shadow, 0.5f);
+	if (cfg.backdrop != BackdropFx::None && cfg.bg != kDefaultBg)
+		oss << " bg=" << format_hex_color(cfg.bg);
 
 	oss << '}';
 	return oss.str();
@@ -213,15 +298,27 @@ int compute_fx_padding(const FxConfig &cfg, int heading_width, int heading_heigh
 	float pad = 4.0f;
 	if (cfg.has_wavy)
 		pad += std::ceil(cfg.amplitude) + 2.0f;
+	if (cfg.has_glitch)
+		pad += std::ceil(static_cast<float>(heading_height) * 0.12f * cfg.glitch) + 4.0f;
+	if (cfg.has_hollow)
+		pad += std::ceil(cfg.stroke) + 1.0f;
 	if (cfg.has_pulse) {
 		// 3% scale expansion around center -> 1.5% on each side
 		pad += std::ceil(static_cast<float>(std::max(heading_width, heading_height)) * 0.02f) + 2.0f;
 	}
-	if (cfg.has_glow && cfg.glow > 0.0f) {
-		// Outer drop-shadow radius is (10 + 30*g) px -> 1.5x margin prevents any halo clipping
-		pad += std::ceil((10.0f + 30.0f * cfg.glow) * 1.4f);
+	float extra = 0.0f; // effects that spread outward overlap, take the widest
+	if (cfg.has_echo)
+		extra = std::max(extra, cfg.echo * 3.0f + 2.0f);
+	if ((cfg.has_glow || cfg.has_neon) && cfg.glow > 0.0f) {
+		// Outer drop-shadow radius is (10 + 30*g) px -> 1.4x margin prevents any halo clipping
+		const float neon_boost = cfg.has_neon ? 1.3f : 1.0f;
+		extra = std::max(extra, std::ceil((10.0f + 30.0f * cfg.glow) * 1.4f * neon_boost));
 	}
-	return std::clamp(static_cast<int>(std::ceil(pad)), 8, 128);
+	if (cfg.has_lift)
+		extra = std::max(extra, 8.0f + 0.12f * static_cast<float>(heading_height) + 30.0f);
+	if (cfg.backdrop != BackdropFx::None)
+		extra = std::max(extra, 0.6f * static_cast<float>(heading_height) + 6.0f);
+	pad += extra;
+	return std::clamp(static_cast<int>(std::ceil(pad)), 8, 192);
 }
-
 } // namespace mdfx

@@ -44,6 +44,13 @@ struct HeadingSurface {
 	int content_y = 0;
 	int content_w = 0;
 	int content_h = 0;
+	// Tight bounds of the painted glyphs inside the padded bitmap (pill / glass backdrop) and their
+	// average straight color (neon halo, hollow outline). ink_w == 0 when nothing was painted.
+	int ink_x = 0;
+	int ink_y = 0;
+	int ink_w = 0;
+	int ink_h = 0;
+	uint8_t ink_r = 255, ink_g = 255, ink_b = 255;
 	FxConfig fx;
 	RenderedBitmap bitmap;
 };

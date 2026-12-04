@@ -38,6 +38,13 @@ struct StyledText {
 	bool wavy = false;
 	bool glow = false;
 	bool pulse = false;
+	bool glitch = false;
+	bool hollow = false;
+	bool echo = false;
+	bool neon = false;
+	bool lift = false;
+	BackdropFx backdrop = BackdropFx::None;
+	QColor backdrop_color = QColor(139, 92, 246);
 	Qt::Alignment align = Qt::AlignCenter;
 };
 

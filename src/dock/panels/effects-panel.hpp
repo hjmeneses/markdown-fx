@@ -30,14 +30,15 @@ class QSlider;
 namespace mdfx {
 
 class CardButton;
+class ColorSwatch;
 
-// "Efectos" tab: square cards (None, Wave, Rainbow, Aurora, Pulse, Glow) that combine like the {fx=...}
-// chain, and below them only the sliders of the effect last touched.
+// "Efectos" tab: square cards that combine like the {fx=...} chain (one card per group: wavy|glitch,
+// rainbow|aurora, glow|neon, pill|glass), and below them only the controls of the effect last touched.
 class EffectsPanel final : public QWidget {
 	Q_OBJECT
 
 public:
-	enum Card { None = 0, Wavy, Rainbow, Aurora, Pulse, Glow, CardCount };
+	enum Card { None = 0, Wavy, Glitch, Rainbow, Aurora, Hollow, Pulse, Echo, Glow, Neon, Lift, Pill, Glass, CardCount };
 
 	explicit EffectsPanel(QWidget *parent = nullptr);
 
@@ -59,6 +60,8 @@ private:
 	void syncCards();
 	void syncSliders();
 	bool isOn(Card card) const;
+	void setOn(Card card, bool on);
+	void refocus();
 	SliderRow makeRow(const QString &label, int lo, int hi);
 
 	FxConfig fx_;
@@ -69,7 +72,9 @@ private:
 	QLabel *hint_ = nullptr;
 	QLabel *focus_title_ = nullptr;
 	QWidget *sliders_box_ = nullptr;
-	SliderRow amp_, freq_, speed_, glow_;
+	SliderRow amp_, freq_, speed_, glow_, glitch_, stroke_, echo_, shadow_, bg_alpha_;
+	QWidget *bg_row_ = nullptr;
+	ColorSwatch *bg_swatch_ = nullptr;
 };
 
 } // namespace mdfx

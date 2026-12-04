@@ -756,6 +756,40 @@ void HtmlRasterizer::shutdown()
 	}
 }
 
+// Tight ink bounds and alpha-weighted average color of a premultiplied BGRA heading bitmap.
+static void measure_ink(HeadingSurface &surf)
+{
+	const auto &bmp = surf.bitmap;
+	int x0 = static_cast<int>(bmp.width), y0 = static_cast<int>(bmp.height), x1 = -1, y1 = -1;
+	double sr = 0.0, sg = 0.0, sb = 0.0, sa = 0.0;
+	for (uint32_t y = 0; y < bmp.height; ++y) {
+		const uint8_t *row = bmp.bgra.data() + static_cast<size_t>(y) * bmp.width * 4;
+		for (uint32_t x = 0; x < bmp.width; ++x) {
+			const uint8_t a = row[x * 4 + 3];
+			if (a < 24)
+				continue;
+			x0 = std::min(x0, static_cast<int>(x));
+			x1 = std::max(x1, static_cast<int>(x));
+			y0 = std::min(y0, static_cast<int>(y));
+			y1 = std::max(y1, static_cast<int>(y));
+			// premultiplied: summed rgb / summed alpha = alpha-weighted straight color
+			sb += row[x * 4 + 0];
+			sg += row[x * 4 + 1];
+			sr += row[x * 4 + 2];
+			sa += a;
+		}
+	}
+	if (x1 < 0)
+		return;
+	surf.ink_x = x0;
+	surf.ink_y = y0;
+	surf.ink_w = x1 - x0 + 1;
+	surf.ink_h = y1 - y0 + 1;
+	auto chan = [&](double v) { return static_cast<uint8_t>(std::clamp(v / sa * 255.0, 0.0, 255.0)); };
+	surf.ink_r = chan(sr);
+	surf.ink_g = chan(sg);
+	surf.ink_b = chan(sb);
+}
 bool HtmlRasterizer::render_layered(const MarkdownDocument &md_doc, uint32_t width, uint32_t height,
 				    LayeredRenderOutput &out)
 {
@@ -825,6 +859,7 @@ bool HtmlRasterizer::render_layered(const MarkdownDocument &md_doc, uint32_t wid
 
 		if (rasterize_doc_to_bitmap(impl_->factories, container, doc, bmp_w, bmp_h, pad - fh.pos.x,
 					    pad - fh.pos.y, surf.bitmap)) {
+			measure_ink(surf);
 			out.headings.push_back(std::move(surf));
 		}
 	}

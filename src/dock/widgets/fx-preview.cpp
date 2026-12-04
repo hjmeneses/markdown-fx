@@ -114,6 +114,50 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 	p.save();
 	p.setRenderHint(QPainter::Antialiasing);
 
+	const double unit = std::max(1.0, pb.height());
+	auto shifted = [&](double dx, double dy) {
+		QTransform m;
+		m.translate(dx, dy);
+		return m.map(placed);
+	};
+
+	if (st.backdrop != BackdropFx::None) {
+		const QRectF bg = pb.adjusted(-unit * 0.45, -unit * 0.26, unit * 0.45, unit * 0.26);
+		if (st.backdrop == BackdropFx::Pill) {
+			p.setPen(Qt::NoPen);
+			p.setBrush(st.backdrop_color);
+			p.drawRoundedRect(bg, bg.height() / 2, bg.height() / 2);
+		} else {
+			const double r = std::min(bg.height() * 0.3, 14.0);
+			QLinearGradient sheen(bg.topLeft(), bg.bottomLeft());
+			sheen.setColorAt(0, QColor(255, 255, 255, 70));
+			sheen.setColorAt(1, QColor(255, 255, 255, 28));
+			p.setBrush(sheen);
+			p.setPen(QPen(QColor(255, 255, 255, 110), 1.0));
+			p.drawRoundedRect(bg, r, r);
+		}
+	}
+
+	if (st.lift) {
+		// soft shadow under the text: a few wide translucent strokes
+		const QPainterPath sh = shifted(0, unit * 0.12);
+		for (int i = 5; i >= 1; --i) {
+			QPen pen(QColor(0, 0, 0, 22), i * unit * 0.05, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+			p.strokePath(sh, pen);
+		}
+		p.fillPath(sh, QColor(0, 0, 0, 70));
+	}
+
+	if (st.echo) {
+		const double d = unit * 0.07;
+		const double alphas[] = {0.15, 0.30, 0.55};
+		for (int k = 3; k >= 1; --k) {
+			QColor ec = st.color == ColorFx::None ? st.fill : QColor(255, 255, 255);
+			ec.setAlphaF(static_cast<float>(alphas[3 - k]));
+			p.fillPath(shifted(-d * 0.8 * k, -d * 0.6 * k), ec);
+		}
+	}
+
 	if (st.pulse) {
 		// faint, slightly larger echo: reads as "beating"
 		QTransform s;
@@ -125,17 +169,45 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 		p.fillPath(s.map(placed), echo);
 	}
 
-	if (st.glow) {
-		QColor halo = st.color == ColorFx::None ? st.fill : QColor(255, 255, 255);
+	if (st.glow || st.neon) {
+		QColor halo = st.neon ? st.fill : (st.color == ColorFx::None ? st.fill : QColor(255, 255, 255));
+		if (st.glow && st.color == ColorFx::None)
+			halo = QColor(255, 255, 255);
 		for (int i = 6; i >= 1; --i) {
-			halo.setAlphaF(0.07f);
-			QPen pen(halo, i * std::max(1.5, pb.height() * 0.035), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+			halo.setAlphaF(st.neon ? 0.12f : 0.07f);
+			QPen pen(halo, i * std::max(1.5, unit * 0.035), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
 			p.strokePath(placed, pen);
 		}
 	}
 
-	p.fillPath(placed, fill_brush(st, pb));
-	p.restore();
+	if (st.glitch) {
+		const double d = unit * 0.05;
+		p.save();
+		p.setCompositionMode(QPainter::CompositionMode_Plus);
+		p.fillPath(shifted(-d, 0), QColor(0, 220, 255, 200));
+		p.fillPath(shifted(d, 0), QColor(255, 40, 90, 200));
+		p.restore();
+	}
+
+	QBrush brush = fill_brush(st, pb);
+	if (st.neon && st.color == ColorFx::None) {
+		QColor core = st.fill;
+		brush = QColor((core.red() + 255) / 2, (core.green() + 255) / 2, (core.blue() + 255) / 2);
+	}
+	if (st.hollow) {
+		QPen pen(brush, std::max(1.2, unit * 0.04), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin);
+		p.strokePath(placed, pen);
+	} else if (st.glitch) {
+		// main copy with one displaced slice
+		const QRectF slice(pb.left() - unit, pb.top() + pb.height() * 0.45, pb.width() + 2 * unit, pb.height() * 0.2);
+		QPainterPath top, mid;
+		top.addRect(pb.adjusted(-unit, -unit, unit, unit));
+		mid.addRect(slice);
+		p.fillPath(placed.intersected(top.subtracted(mid)), brush);
+		p.fillPath(shifted(unit * 0.08, 0).intersected(mid), brush);
+	} else {
+		p.fillPath(placed, brush);
+	}	p.restore();
 	return pb;
 }
 

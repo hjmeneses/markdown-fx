@@ -65,16 +65,8 @@ QString fx_badge_summary(const std::string &markdown)
 	if (!find_first_heading_fx(markdown, line, fx) || !fx.active())
 		return {};
 	QStringList tags;
-	if (fx.has_wavy)
-		tags << "wavy";
-	if (fx.color_fx == ColorFx::Rainbow)
-		tags << "rainbow";
-	else if (fx.color_fx == ColorFx::Aurora)
-		tags << "aurora";
-	if (fx.has_pulse)
-		tags << "pulse";
-	if (fx.has_glow)
-		tags << "glow";
+	for (const auto &name : fx_chain_names(fx))
+		tags << QString::fromStdString(name);
 	return tags.join(" + ");
 }
 

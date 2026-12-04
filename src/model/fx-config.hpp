@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <cstdint>
 #include <map>
 #include <string>
 #include <vector>
@@ -30,22 +31,63 @@ enum class ColorFx : int {
 	Aurora = 2,
 };
 
+enum class BackdropFx : int {
+	None = 0,
+	Pill = 1,  // rounded solid background behind the ink
+	Glass = 2, // frosted translucent panel (fake glass: tint + grain + highlight, no backdrop blur)
+};
+
+// Effect chain of a heading, in its fixed order (one effect per group):
+//   rank 0 geometry: wavy | glitch
+//   rank 1 color:    rainbow | aurora
+//   rank 2 hollow    (outline only)
+//   rank 3 pulse
+//   rank 4 echo      (trailing copies)
+//   rank 5 light:    glow | neon
+//   rank 6 lift      (floating soft shadow)
+//   rank 7 backdrop: pill | glass
+// At most kMaxFxEffects per heading.
+constexpr int kMaxFxEffects = 6;
+
 struct FxConfig {
 	bool has_wavy = false;
+	bool has_glitch = false;
 	ColorFx color_fx = ColorFx::None;
+	bool has_hollow = false;
 	bool has_pulse = false;
+	bool has_echo = false;
 	bool has_glow = false;
+	bool has_neon = false;
+	bool has_lift = false;
+	BackdropFx backdrop = BackdropFx::None;
 
-	// Defaults matching obs-markdown-fx/fx.js
 	float speed = 0.33f;     // [0, 10] cycles/s (0 freezes time accumulator)
-	float glow = 0.25f;      // [0, 1]
+	float glow = 0.25f;      // [0, 1] glow and neon strength
 	float amplitude = 8.0f;  // [0, 64] px
 	float frequency = 2.0f;  // [0, 4] waves across heading width
 	float phase = 0.0f;      // [0, 1] turns
+	float glitch = 0.5f;     // [0, 1]
+	float stroke = 2.0f;     // [0.5, 12] px outline width (hollow)
+	float echo = 10.0f;      // [0, 64] px distance between echo copies
+	float shadow = 0.5f;     // [0, 1] lift shadow strength
+	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass tint
 
 	bool active() const
 	{
-		return has_wavy || color_fx != ColorFx::None || has_pulse || has_glow;
+		return has_wavy || has_glitch || color_fx != ColorFx::None || has_hollow || has_pulse || has_echo ||
+		       has_glow || has_neon || has_lift || backdrop != BackdropFx::None;
+	}
+	int count() const
+	{
+		return int(has_wavy) + int(has_glitch) + int(color_fx != ColorFx::None) + int(has_hollow) +
+		       int(has_pulse) + int(has_echo) + int(has_glow) + int(has_neon) + int(has_lift) +
+		       int(backdrop != BackdropFx::None);
+	}
+	bool animated() const { return has_wavy || has_glitch || color_fx != ColorFx::None || has_pulse; }
+	// Needs the offscreen passes (blur / composite) instead of a single direct draw
+	bool needs_composite() const
+	{
+		return ((has_glow || has_neon) && glow > 0.0f) || has_lift || has_echo || backdrop != BackdropFx::None;
 	}
 
 	bool operator==(const FxConfig &) const = default;
@@ -61,18 +103,17 @@ struct FxValidationResult {
 	std::vector<FxDiagnostic> diags;
 };
 
-// Validates an attribute map extracted from `{fx=...}` following the exact chain rules,
-// ranges, and defaults from obs-markdown-fx/fx.js:
-//   rank 0: wavy (geometry)
-//   rank 1: rainbow | aurora (color, mutually exclusive)
-//   rank 2: pulse (pulse)
-//   rank 3: glow (glow)
+// Validates an attribute map extracted from `{fx=...}`: effects in chain order, one per group,
+// parameters in range (out-of-range values fall back to their default with a warning).
 FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &attrs);
+
+// Effect names of the chain in order, e.g. {"wavy", "rainbow", "glow"}.
+std::vector<std::string> fx_chain_names(const FxConfig &cfg);
 
 // Formats a validated FxConfig back into `{fx=...}`, omitting default parameter values.
 std::string format_fx_annotation(const FxConfig &cfg);
 
-// Computes pixel padding needed around a heading box so wavy, pulse, and glow never clip.
+// Computes pixel padding needed around a heading box so no effect clips.
 int compute_fx_padding(const FxConfig &cfg, int heading_width, int heading_height);
 
 } // namespace mdfx

@@ -19,10 +19,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "effects-panel.hpp"
 
 #include "dock/widgets/card-button.hpp"
+#include "dock/widgets/context-toolbar.hpp"
 #include "dock/widgets/fx-preview.hpp"
 
 #include <obs-module.h>
 
+#include <QColorDialog>
 #include <QGridLayout>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -42,43 +44,84 @@ QString T(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
-const char *card_key(EffectsPanel::Card c)
+using Card = EffectsPanel::Card;
+
+const char *card_key(Card c)
 {
 	switch (c) {
 	case EffectsPanel::None:
 		return "Dock.Fx.None";
 	case EffectsPanel::Wavy:
 		return "Dock.Fx.Wavy";
+	case EffectsPanel::Glitch:
+		return "Dock.Fx.Glitch";
 	case EffectsPanel::Rainbow:
 		return "Dock.Fx.Rainbow";
 	case EffectsPanel::Aurora:
 		return "Dock.Fx.Aurora";
+	case EffectsPanel::Hollow:
+		return "Dock.Fx.Hollow";
 	case EffectsPanel::Pulse:
 		return "Dock.Fx.Pulse";
+	case EffectsPanel::Echo:
+		return "Dock.Fx.Echo";
 	case EffectsPanel::Glow:
 		return "Dock.Fx.Glow";
+	case EffectsPanel::Neon:
+		return "Dock.Fx.Neon";
+	case EffectsPanel::Lift:
+		return "Dock.Fx.Lift";
+	case EffectsPanel::Pill:
+		return "Dock.Fx.Pill";
+	case EffectsPanel::Glass:
+		return "Dock.Fx.Glass";
 	default:
 		return "";
 	}
 }
 
-void paint_ag(QPainter &p, const QRectF &area, EffectsPanel::Card c)
+constexpr Card kEffectCards[] = {EffectsPanel::Wavy,  EffectsPanel::Glitch, EffectsPanel::Rainbow, EffectsPanel::Aurora,
+				 EffectsPanel::Hollow, EffectsPanel::Pulse, EffectsPanel::Echo,   EffectsPanel::Glow,
+				 EffectsPanel::Neon,  EffectsPanel::Lift,   EffectsPanel::Pill,   EffectsPanel::Glass};
+
+void paint_ag(QPainter &p, const QRectF &area, Card c)
 {
 	StyledText st;
 	st.text = "Ag";
 	st.font = font_for_family("Segoe UI", 800, false);
-	st.wavy = (c == EffectsPanel::Wavy);
+	st.wavy = c == EffectsPanel::Wavy;
+	st.glitch = c == EffectsPanel::Glitch;
 	st.color = c == EffectsPanel::Rainbow ? ColorFx::Rainbow
 		   : c == EffectsPanel::Aurora ? ColorFx::Aurora
 					       : ColorFx::None;
-	st.pulse = (c == EffectsPanel::Pulse);
-	st.glow = (c == EffectsPanel::Glow);
+	st.hollow = c == EffectsPanel::Hollow;
+	st.pulse = c == EffectsPanel::Pulse;
+	st.echo = c == EffectsPanel::Echo;
+	st.glow = c == EffectsPanel::Glow;
+	st.neon = c == EffectsPanel::Neon;
+	st.lift = c == EffectsPanel::Lift;
+	st.backdrop = c == EffectsPanel::Pill ? BackdropFx::Pill
+		      : c == EffectsPanel::Glass ? BackdropFx::Glass
+						 : BackdropFx::None;
 	if (c == EffectsPanel::None)
 		st.fill = QColor(200, 202, 212);
-	if (c == EffectsPanel::Glow)
-		st.fill = QColor(255, 255, 255);
-	const double m = area.height() * 0.2;
+	if (c == EffectsPanel::Neon)
+		st.fill = QColor(255, 79, 216);
+	if (c == EffectsPanel::Echo)
+		st.fill = QColor(255, 196, 0);
+	const double m = area.height() * (st.backdrop != BackdropFx::None ? 0.3 : 0.2);
 	paint_styled_text(p, area.adjusted(m, m, -m, -m), st);
+}
+
+QColor rgba_to_qcolor(uint32_t c)
+{
+	return QColor((c >> 24) & 0xFF, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF);
+}
+
+uint32_t qcolor_to_rgba(const QColor &c)
+{
+	return (static_cast<uint32_t>(c.red()) << 24) | (static_cast<uint32_t>(c.green()) << 16) |
+	       (static_cast<uint32_t>(c.blue()) << 8) | static_cast<uint32_t>(c.alpha());
 }
 
 } // namespace
@@ -130,11 +173,29 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 	focus_title_->setObjectName("mdfxSliderTitle");
 	sl->addWidget(focus_title_);
 
-	amp_ = makeRow(T("Dock.Fx.Amplitude"), 0, 64);   // px
-	freq_ = makeRow(T("Dock.Fx.Frequency"), 0, 40);  // 0.0 .. 4.0
-	speed_ = makeRow(T("Dock.Fx.Speed"), 0, 300);    // 0.00 .. 3.00 cycles/s
-	glow_ = makeRow(T("Dock.Fx.GlowAmt"), 0, 100);   // 0.00 .. 1.00
-	for (auto *r : {&amp_, &freq_, &speed_, &glow_})
+	amp_ = makeRow(T("Dock.Fx.Amplitude"), 0, 64);    // px
+	freq_ = makeRow(T("Dock.Fx.Frequency"), 0, 40);   // 0.0 .. 4.0
+	speed_ = makeRow(T("Dock.Fx.Speed"), 0, 300);     // 0.00 .. 3.00 cycles/s
+	glow_ = makeRow(T("Dock.Fx.GlowAmt"), 0, 100);    // 0.00 .. 1.00
+	glitch_ = makeRow(T("Dock.Fx.Intensity"), 0, 100); // 0.00 .. 1.00
+	stroke_ = makeRow(T("Dock.Fx.Stroke"), 1, 24);    // 0.5 .. 12 px
+	echo_ = makeRow(T("Dock.Fx.Distance"), 1, 64);    // px
+	shadow_ = makeRow(T("Dock.Fx.Shadow"), 0, 100);   // 0.00 .. 1.00
+
+	bg_row_ = new QWidget(sliders_box_);
+	auto *bgl = new QHBoxLayout(bg_row_);
+	bgl->setContentsMargins(0, 0, 0, 0);
+	bgl->setSpacing(8);
+	auto *bgName = new QLabel(T("Dock.Fx.BgColor"), bg_row_);
+	bgName->setMinimumWidth(78);
+	bg_swatch_ = new ColorSwatch(bg_row_);
+	bgl->addWidget(bgName);
+	bgl->addWidget(bg_swatch_);
+	bgl->addStretch(1);
+	bg_alpha_ = makeRow(T("Dock.Fx.BgOpacity"), 0, 100);
+
+	sl->addWidget(bg_row_);
+	for (auto *r : {&amp_, &freq_, &glitch_, &stroke_, &echo_, &glow_, &shadow_, &bg_alpha_, &speed_})
 		sl->addWidget(r->row);
 	col->addWidget(sliders_box_);
 	col->addStretch(1);
@@ -148,11 +209,28 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 		fx_.frequency = static_cast<float>(freq_.slider->value()) / 10.0f;
 		fx_.speed = static_cast<float>(speed_.slider->value()) / 100.0f;
 		fx_.glow = static_cast<float>(glow_.slider->value()) / 100.0f;
+		fx_.glitch = static_cast<float>(glitch_.slider->value()) / 100.0f;
+		fx_.stroke = static_cast<float>(stroke_.slider->value()) / 2.0f;
+		fx_.echo = static_cast<float>(echo_.slider->value());
+		fx_.shadow = static_cast<float>(shadow_.slider->value()) / 100.0f;
+		QColor bg = rgba_to_qcolor(fx_.bg);
+		bg.setAlpha(std::clamp(static_cast<int>(std::lround(bg_alpha_.slider->value() * 2.55)), 0, 255));
+		fx_.bg = qcolor_to_rgba(bg);
 		syncSliders();
 		emit fxEdited(fx_, false);
 	};
-	for (auto *r : {&amp_, &freq_, &speed_, &glow_})
+	for (auto *r : {&amp_, &freq_, &speed_, &glow_, &glitch_, &stroke_, &echo_, &shadow_, &bg_alpha_})
 		connect(r->slider, &QSlider::valueChanged, this, onSlider);
+
+	connect(bg_swatch_, &QToolButton::clicked, this, [this] {
+		const QColor picked = QColorDialog::getColor(rgba_to_qcolor(fx_.bg), this, T("Dock.Fx.BgColor"),
+							     QColorDialog::ShowAlphaChannel);
+		if (!picked.isValid())
+			return;
+		fx_.bg = qcolor_to_rgba(picked);
+		syncSliders();
+		emit fxEdited(fx_, true);
+	});
 
 	setFx(FxConfig{}, false);
 }
@@ -184,36 +262,106 @@ bool EffectsPanel::isOn(Card card) const
 		return !fx_.active();
 	case Wavy:
 		return fx_.has_wavy;
+	case Glitch:
+		return fx_.has_glitch;
 	case Rainbow:
 		return fx_.color_fx == ColorFx::Rainbow;
 	case Aurora:
 		return fx_.color_fx == ColorFx::Aurora;
+	case Hollow:
+		return fx_.has_hollow;
 	case Pulse:
 		return fx_.has_pulse;
+	case Echo:
+		return fx_.has_echo;
 	case Glow:
 		return fx_.has_glow;
+	case Neon:
+		return fx_.has_neon;
+	case Lift:
+		return fx_.has_lift;
+	case Pill:
+		return fx_.backdrop == BackdropFx::Pill;
+	case Glass:
+		return fx_.backdrop == BackdropFx::Glass;
 	default:
 		return false;
 	}
 }
 
+// Cards of the same group replace each other (wavy|glitch, rainbow|aurora, glow|neon, pill|glass)
+void EffectsPanel::setOn(Card card, bool on)
+{
+	switch (card) {
+	case Wavy:
+		fx_.has_wavy = on;
+		if (on)
+			fx_.has_glitch = false;
+		break;
+	case Glitch:
+		fx_.has_glitch = on;
+		if (on)
+			fx_.has_wavy = false;
+		break;
+	case Rainbow:
+		fx_.color_fx = on ? ColorFx::Rainbow : ColorFx::None;
+		break;
+	case Aurora:
+		fx_.color_fx = on ? ColorFx::Aurora : ColorFx::None;
+		break;
+	case Hollow:
+		fx_.has_hollow = on;
+		break;
+	case Pulse:
+		fx_.has_pulse = on;
+		break;
+	case Echo:
+		fx_.has_echo = on;
+		break;
+	case Glow:
+		fx_.has_glow = on;
+		if (on)
+			fx_.has_neon = false;
+		break;
+	case Neon:
+		fx_.has_neon = on;
+		if (on)
+			fx_.has_glow = false;
+		break;
+	case Lift:
+		fx_.has_lift = on;
+		break;
+	case Pill:
+		fx_.backdrop = on ? BackdropFx::Pill : BackdropFx::None;
+		break;
+	case Glass:
+		fx_.backdrop = on ? BackdropFx::Glass : BackdropFx::None;
+		break;
+	default:
+		break;
+	}
+}
+
+void EffectsPanel::refocus()
+{
+	focus_ = None;
+	for (Card c : kEffectCards) {
+		if (isOn(c)) {
+			focus_ = c;
+			break;
+		}
+	}
+}
+
 void EffectsPanel::setFx(const FxConfig &fx, bool enabled)
 {
-	const bool same_effects = fx.has_wavy == fx_.has_wavy && fx.color_fx == fx_.color_fx &&
-				  fx.has_pulse == fx_.has_pulse && fx.has_glow == fx_.has_glow;
+	const bool same_effects = fx_chain_names(fx) == fx_chain_names(fx_);
 	fx_ = fx;
 	setEnabled(enabled);
 
 	// Keep the focused card while editing the same layer; otherwise focus its first effect.
-	if (!same_effects || !isOn(focus_)) {
-		focus_ = None;
-		for (Card c : {Wavy, Rainbow, Aurora, Pulse, Glow}) {
-			if (isOn(c)) {
-				focus_ = c;
-				break;
-			}
-		}
-	}
+	if (!same_effects || !isOn(focus_))
+		refocus();
 	hint_->setText(enabled ? T("Dock.Fx.Hint") : T("Dock.Fx.SelectLayer"));
 	syncCards();
 	syncSliders();
@@ -222,43 +370,25 @@ void EffectsPanel::setFx(const FxConfig &fx, bool enabled)
 void EffectsPanel::onCardClicked(Card card)
 {
 	if (card == None) {
-		// Turns every effect off; the slider values stay, so turning one back on restores its settings
-		fx_.has_wavy = false;
-		fx_.color_fx = ColorFx::None;
-		fx_.has_pulse = false;
-		fx_.has_glow = false;
+		// Turns every effect off; the parameter values stay, so turning one back on restores its settings
+		for (Card c : kEffectCards)
+			setOn(c, false);
 		focus_ = None;
 	} else {
 		const bool turning_on = !isOn(card);
-		switch (card) {
-		case Wavy:
-			fx_.has_wavy = turning_on;
-			break;
-		case Rainbow:
-			fx_.color_fx = turning_on ? ColorFx::Rainbow : ColorFx::None; // excludes Aurora
-			break;
-		case Aurora:
-			fx_.color_fx = turning_on ? ColorFx::Aurora : ColorFx::None;
-			break;
-		case Pulse:
-			fx_.has_pulse = turning_on;
-			break;
-		case Glow:
-			fx_.has_glow = turning_on;
-			break;
-		default:
-			break;
+		const FxConfig before = fx_;
+		setOn(card, turning_on);
+		if (turning_on && fx_.count() > kMaxFxEffects) {
+			fx_ = before; // over the limit: leave everything as it was
+			hint_->setText(T("Dock.Fx.MaxReached"));
+			syncCards();
+			return;
 		}
-		if (turning_on) {
+		hint_->setText(T("Dock.Fx.Hint"));
+		if (turning_on)
 			focus_ = card;
-		} else if (focus_ == card) {
-			focus_ = None;
-			for (Card c : {Wavy, Rainbow, Aurora, Pulse, Glow})
-				if (isOn(c)) {
-					focus_ = c;
-					break;
-				}
-		}
+		else if (focus_ == card)
+			refocus();
 	}
 	syncCards();
 	syncSliders();
@@ -273,24 +403,38 @@ void EffectsPanel::syncCards()
 
 void EffectsPanel::syncSliders()
 {
+	auto setv = [](SliderRow &r, double v, const QString &text) {
+		r.slider->setValue(std::clamp(static_cast<int>(std::lround(v)), r.slider->minimum(), r.slider->maximum()));
+		r.value->setText(text);
+	};
 	syncing_ = true;
-	amp_.slider->setValue(std::clamp(static_cast<int>(std::lround(fx_.amplitude)), 0, 64));
-	freq_.slider->setValue(std::clamp(static_cast<int>(std::lround(fx_.frequency * 10.0f)), 0, 40));
-	speed_.slider->setValue(std::clamp(static_cast<int>(std::lround(fx_.speed * 100.0f)), 0, 300));
-	glow_.slider->setValue(std::clamp(static_cast<int>(std::lround(fx_.glow * 100.0f)), 0, 100));
-	amp_.value->setText(QString("%1 px").arg(amp_.slider->value()));
-	freq_.value->setText(QString::number(fx_.frequency, 'f', 1));
-	speed_.value->setText(QString::number(fx_.speed, 'f', 2));
-	glow_.value->setText(QString::number(fx_.glow, 'f', 2));
+	setv(amp_, fx_.amplitude, QString("%1 px").arg(std::lround(fx_.amplitude)));
+	setv(freq_, fx_.frequency * 10.0, QString::number(fx_.frequency, 'f', 1));
+	setv(speed_, fx_.speed * 100.0, QString::number(fx_.speed, 'f', 2));
+	setv(glow_, fx_.glow * 100.0, QString::number(fx_.glow, 'f', 2));
+	setv(glitch_, fx_.glitch * 100.0, QString::number(fx_.glitch, 'f', 2));
+	setv(stroke_, fx_.stroke * 2.0, QString("%1 px").arg(fx_.stroke, 0, 'f', 1));
+	setv(echo_, fx_.echo, QString("%1 px").arg(std::lround(fx_.echo)));
+	setv(shadow_, fx_.shadow * 100.0, QString::number(fx_.shadow, 'f', 2));
+	const QColor bg = rgba_to_qcolor(fx_.bg);
+	setv(bg_alpha_, bg.alphaF() * 100.0, QString("%1%").arg(std::lround(bg.alphaF() * 100.0)));
+	bg_swatch_->setColor(bg);
 	syncing_ = false;
 
-	// Only the sliders of the focused effect (speed is shared by every animated effect)
-	amp_.row->setVisible(focus_ == Wavy);
-	freq_.row->setVisible(focus_ == Wavy);
-	speed_.row->setVisible(focus_ == Wavy || focus_ == Rainbow || focus_ == Aurora || focus_ == Pulse);
-	glow_.row->setVisible(focus_ == Glow);
-	sliders_box_->setVisible(focus_ != None && isEnabled());
-	focus_title_->setText(T(card_key(focus_)));
+	// Only the controls of the focused effect (speed is shared by every animated effect)
+	const Card f = focus_;
+	amp_.row->setVisible(f == Wavy);
+	freq_.row->setVisible(f == Wavy);
+	glitch_.row->setVisible(f == Glitch);
+	stroke_.row->setVisible(f == Hollow);
+	echo_.row->setVisible(f == Echo);
+	glow_.row->setVisible(f == Glow || f == Neon);
+	shadow_.row->setVisible(f == Lift);
+	bg_row_->setVisible(f == Pill || f == Glass);
+	bg_alpha_.row->setVisible(f == Pill || f == Glass);
+	speed_.row->setVisible(f == Wavy || f == Glitch || f == Rainbow || f == Aurora || f == Pulse);
+	sliders_box_->setVisible(f != None && isEnabled());
+	focus_title_->setText(T(card_key(f)));
 }
 
 } // namespace mdfx

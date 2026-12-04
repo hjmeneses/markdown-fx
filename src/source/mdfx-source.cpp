@@ -61,14 +61,24 @@ struct FxEffectParams {
 	gs_eparam_t *glow_blur = nullptr;
 	gs_eparam_t *tex_size = nullptr;
 	gs_eparam_t *content_bounds = nullptr;
+	gs_eparam_t *ink_bounds = nullptr;
+	gs_eparam_t *ink_color = nullptr;
 	gs_eparam_t *time_cycles = nullptr;
-	gs_eparam_t *enable_wavy = nullptr;
+	gs_eparam_t *geometry_mode = nullptr;
 	gs_eparam_t *color_mode = nullptr;
+	gs_eparam_t *enable_hollow = nullptr;
 	gs_eparam_t *enable_pulse = nullptr;
 	gs_eparam_t *amplitude = nullptr;
 	gs_eparam_t *frequency = nullptr;
 	gs_eparam_t *phase = nullptr;
+	gs_eparam_t *glitch_amount = nullptr;
+	gs_eparam_t *stroke_px = nullptr;
+	gs_eparam_t *echo_px = nullptr;
+	gs_eparam_t *light_mode = nullptr;
 	gs_eparam_t *glow_amount = nullptr;
+	gs_eparam_t *shadow_amount = nullptr;
+	gs_eparam_t *backdrop_mode = nullptr;
+	gs_eparam_t *bg_color = nullptr;
 	gs_eparam_t *layer_opacity = nullptr;
 };
 
@@ -80,6 +90,11 @@ struct GpuHeading {
 	int content_y = 0;
 	int content_w = 0;
 	int content_h = 0;
+	int ink_x = 0;
+	int ink_y = 0;
+	int ink_w = 0;
+	int ink_h = 0;
+	uint8_t ink_r = 255, ink_g = 255, ink_b = 255;
 	FxConfig fx;
 	float time_cycles = 0.0f;
 
@@ -200,14 +215,24 @@ void load_fx_effect(MdfxSource *ctx)
 	ctx->fx_params.glow_blur = param("glow_blur");
 	ctx->fx_params.tex_size = param("tex_size");
 	ctx->fx_params.content_bounds = param("content_bounds");
+	ctx->fx_params.ink_bounds = param("ink_bounds");
+	ctx->fx_params.ink_color = param("ink_color");
 	ctx->fx_params.time_cycles = param("time_cycles");
-	ctx->fx_params.enable_wavy = param("enable_wavy");
+	ctx->fx_params.geometry_mode = param("geometry_mode");
 	ctx->fx_params.color_mode = param("color_mode");
+	ctx->fx_params.enable_hollow = param("enable_hollow");
 	ctx->fx_params.enable_pulse = param("enable_pulse");
 	ctx->fx_params.amplitude = param("amplitude");
 	ctx->fx_params.frequency = param("frequency");
 	ctx->fx_params.phase = param("phase");
+	ctx->fx_params.glitch_amount = param("glitch_amount");
+	ctx->fx_params.stroke_px = param("stroke_px");
+	ctx->fx_params.echo_px = param("echo_px");
+	ctx->fx_params.light_mode = param("light_mode");
 	ctx->fx_params.glow_amount = param("glow_amount");
+	ctx->fx_params.shadow_amount = param("shadow_amount");
+	ctx->fx_params.backdrop_mode = param("backdrop_mode");
+	ctx->fx_params.bg_color = param("bg_color");
 	ctx->fx_params.layer_opacity = param("layer_opacity");
 }
 
@@ -225,15 +250,34 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 		 static_cast<float>(std::max(1, h.content_w)) / tw, static_cast<float>(std::max(1, h.content_h)) / th);
 	gs_effect_set_vec4(p.content_bounds, &bounds);
 
+	vec4 ink;
+	vec4_set(&ink, static_cast<float>(h.ink_x) / tw, static_cast<float>(h.ink_y) / th, static_cast<float>(h.ink_w) / tw,
+		 static_cast<float>(h.ink_h) / th);
+	gs_effect_set_vec4(p.ink_bounds, &ink);
+	vec4 ink_col;
+	vec4_set(&ink_col, h.ink_r / 255.0f, h.ink_g / 255.0f, h.ink_b / 255.0f, 1.0f);
+	gs_effect_set_vec4(p.ink_color, &ink_col);
+
+	const FxConfig &fx = h.fx;
 	gs_effect_set_float(p.time_cycles, h.time_cycles);
-	gs_effect_set_float(p.enable_wavy, h.fx.has_wavy ? 1.0f : 0.0f);
-	gs_effect_set_float(p.color_mode, static_cast<float>(static_cast<int>(h.fx.color_fx)));
-	gs_effect_set_float(p.enable_pulse, (h.fx.has_pulse && h.fx.speed > 0.0f) ? 1.0f : 0.0f);
-	gs_effect_set_float(p.amplitude, h.fx.amplitude);
-	gs_effect_set_float(p.frequency, h.fx.frequency);
-	gs_effect_set_float(p.phase, h.fx.phase);
-	gs_effect_set_float(p.glow_amount, h.fx.has_glow ? h.fx.glow : 0.0f);
-	gs_effect_set_float(p.layer_opacity, opacity);
+	gs_effect_set_float(p.geometry_mode, fx.has_wavy ? 1.0f : fx.has_glitch ? 2.0f : 0.0f);
+	gs_effect_set_float(p.color_mode, static_cast<float>(static_cast<int>(fx.color_fx)));
+	gs_effect_set_float(p.enable_hollow, fx.has_hollow ? 1.0f : 0.0f);
+	gs_effect_set_float(p.enable_pulse, (fx.has_pulse && fx.speed > 0.0f) ? 1.0f : 0.0f);
+	gs_effect_set_float(p.amplitude, fx.amplitude);
+	gs_effect_set_float(p.frequency, fx.frequency);
+	gs_effect_set_float(p.phase, fx.phase);
+	gs_effect_set_float(p.glitch_amount, fx.glitch);
+	gs_effect_set_float(p.stroke_px, fx.stroke);
+	gs_effect_set_float(p.echo_px, fx.has_echo ? fx.echo : 0.0f);
+	gs_effect_set_float(p.light_mode, fx.has_glow ? 1.0f : fx.has_neon ? 2.0f : 0.0f);
+	gs_effect_set_float(p.glow_amount, (fx.has_glow || fx.has_neon) ? fx.glow : 0.0f);
+	gs_effect_set_float(p.shadow_amount, fx.has_lift ? fx.shadow : 0.0f);
+	gs_effect_set_float(p.backdrop_mode, static_cast<float>(static_cast<int>(fx.backdrop)));
+	vec4 bg;
+	vec4_set(&bg, ((fx.bg >> 24) & 0xFFu) / 255.0f, ((fx.bg >> 16) & 0xFFu) / 255.0f, ((fx.bg >> 8) & 0xFFu) / 255.0f,
+		 (fx.bg & 0xFFu) / 255.0f);
+	gs_effect_set_vec4(p.bg_color, &bg);	gs_effect_set_float(p.layer_opacity, opacity);
 }
 
 void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
@@ -260,8 +304,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 
 	set_heading_uniforms(ctx->fx_params, h, opacity);
 
-	const bool do_glow = h.fx.has_glow && h.fx.glow > 0.0f;
-	if (!do_glow) {
+	if (!h.fx.needs_composite()) {
 		gs_effect_set_texture(ctx->fx_params.image, h.texture);
 		gs_matrix_push();
 		gs_matrix_translate3f(dx, dy, 0.0f);
@@ -286,7 +329,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	vec4 clear_col;
 	vec4_zero(&clear_col);
 
-	// Pass 1: wavy -> rainbow/aurora -> pulse (* layer_opacity) into rt_fx
+	// Pass 1: geometry -> color -> hollow -> pulse (* layer_opacity) into rt_fx
 	gs_texrender_reset(h.rt_fx);
 	if (!gs_texrender_begin(h.rt_fx, h.tex_width, h.tex_height))
 		return;
@@ -307,7 +350,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	if (!fx_tex)
 		return;
 
-	// Pass 2: Horizontal Gaussian blur of Pass 1 alpha -> rt_blur
+	// Pass 2: horizontal Gaussian blur of Pass 1 alpha (glow, neon, lift) -> rt_blur
 	gs_texrender_reset(h.rt_blur);
 	if (!gs_texrender_begin(h.rt_blur, h.tex_width, h.tex_height))
 		return;
@@ -330,7 +373,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	if (!blur_tex)
 		return;
 
-	// Pass 3: Vertical Gaussian blur + premultiplied composite -> OBS
+	// Pass 3: vertical blur + composite (backdrop, lift, echo, glow/neon, text) -> OBS
 	gs_matrix_push();
 	gs_matrix_translate3f(dx, dy, 0.0f);
 	gs_blend_state_push();
@@ -649,6 +692,13 @@ void source_video_render(void *data, gs_effect_t *)
 			dst.content_y = src.content_y;
 			dst.content_w = src.content_w;
 			dst.content_h = src.content_h;
+			dst.ink_x = src.ink_x;
+			dst.ink_y = src.ink_y;
+			dst.ink_w = src.ink_w;
+			dst.ink_h = src.ink_h;
+			dst.ink_r = src.ink_r;
+			dst.ink_g = src.ink_g;
+			dst.ink_b = src.ink_b;
 			dst.fx = src.fx;
 
 			auto pit = prev_time.find(src.fx_id);
@@ -656,7 +706,7 @@ void source_video_render(void *data, gs_effect_t *)
 
 			upload_bgra_texture(dst.texture, dst.tex_width, dst.tex_height, src.bitmap);
 
-			if (!dst.fx.has_glow || dst.fx.glow <= 0.0f) {
+			if (!dst.fx.needs_composite()) {
 				if (dst.rt_fx) {
 					gs_texrender_destroy(dst.rt_fx);
 					dst.rt_fx = nullptr;
