@@ -1,0 +1,690 @@
+/*
+Markdown FX
+Copyright (C) 2026 hjmeneses
+
+This program is free software; you can redistribute it and/or modify
+it under the terms of the GNU General Public License as published by
+the Free Software Foundation; either version 2 of the License, or
+(at your option) any later version.
+
+This program is distributed in the hope that it will be useful,
+but WITHOUT ANY WARRANTY; without even the implied warranty of
+MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+GNU General Public License for more details.
+
+You should have received a copy of the GNU General Public License along
+with this program. If not, see <https://www.gnu.org/licenses/>
+*/
+
+#include "mdfx-source.hpp"
+
+#include "model/composition.hpp"
+#include "model/fx-config.hpp"
+#include "render/layer-style.hpp"
+#include "render/render-worker.hpp"
+
+#include <graphics/graphics.h>
+#include <graphics/vec2.h>
+#include <graphics/vec4.h>
+#include <obs-module.h>
+#include <plugin-support.h>
+
+#include <algorithm>
+#include <cmath>
+#include <cstdint>
+#include <mutex>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
+
+namespace mdfx {
+namespace {
+
+constexpr uint32_t kDefaultWidth = 1920;
+constexpr uint32_t kDefaultHeight = 1080;
+
+RgbaColor rgba_from_obs_color(uint32_t c)
+{
+	RgbaColor out;
+	out.r = static_cast<uint8_t>(c & 0xFFu);
+	out.g = static_cast<uint8_t>((c >> 8) & 0xFFu);
+	out.b = static_cast<uint8_t>((c >> 16) & 0xFFu);
+	out.a = static_cast<uint8_t>((c >> 24) & 0xFFu);
+	return out;
+}
+
+struct FxEffectParams {
+	gs_eparam_t *image = nullptr;
+	gs_eparam_t *glow_blur = nullptr;
+	gs_eparam_t *tex_size = nullptr;
+	gs_eparam_t *content_bounds = nullptr;
+	gs_eparam_t *time_cycles = nullptr;
+	gs_eparam_t *enable_wavy = nullptr;
+	gs_eparam_t *color_mode = nullptr;
+	gs_eparam_t *enable_pulse = nullptr;
+	gs_eparam_t *amplitude = nullptr;
+	gs_eparam_t *frequency = nullptr;
+	gs_eparam_t *phase = nullptr;
+	gs_eparam_t *glow_amount = nullptr;
+	gs_eparam_t *layer_opacity = nullptr;
+};
+
+struct GpuHeading {
+	int fx_id = 0;
+	int draw_x = 0;
+	int draw_y = 0;
+	int content_x = 0;
+	int content_y = 0;
+	int content_w = 0;
+	int content_h = 0;
+	FxConfig fx;
+	float time_cycles = 0.0f;
+
+	gs_texture_t *texture = nullptr;
+	uint32_t tex_width = 0;
+	uint32_t tex_height = 0;
+
+	gs_texrender_t *rt_fx = nullptr;
+	gs_texrender_t *rt_blur = nullptr;
+};
+
+void destroy_gpu_heading(GpuHeading &h)
+{
+	if (h.texture) {
+		gs_texture_destroy(h.texture);
+		h.texture = nullptr;
+	}
+	if (h.rt_fx) {
+		gs_texrender_destroy(h.rt_fx);
+		h.rt_fx = nullptr;
+	}
+	if (h.rt_blur) {
+		gs_texrender_destroy(h.rt_blur);
+		h.rt_blur = nullptr;
+	}
+	h.tex_width = 0;
+	h.tex_height = 0;
+}
+
+struct GpuLayer {
+	uint64_t expected_generation = 0;
+	gs_texture_t *body_texture = nullptr;
+	uint32_t body_width = 0;
+	uint32_t body_height = 0;
+	std::vector<GpuHeading> headings;
+};
+
+void destroy_gpu_layer(GpuLayer &gl)
+{
+	if (gl.body_texture) {
+		gs_texture_destroy(gl.body_texture);
+		gl.body_texture = nullptr;
+	}
+	gl.body_width = 0;
+	gl.body_height = 0;
+	for (auto &h : gl.headings)
+		destroy_gpu_heading(h);
+	gl.headings.clear();
+}
+
+struct LayerRenderKey {
+	uint32_t width = 0;
+	uint32_t height = 0;
+	std::string markdown;
+	LayerStyle style;
+	uint64_t generation = 0;
+};
+
+void upload_bgra_texture(gs_texture_t *&tex, uint32_t &tex_w, uint32_t &tex_h, const RenderedBitmap &bmp)
+{
+	if (bmp.width == 0 || bmp.height == 0 ||
+	    bmp.bgra.size() != static_cast<size_t>(bmp.width) * bmp.height * 4u)
+		return;
+
+	if (!tex || tex_w != bmp.width || tex_h != bmp.height) {
+		if (tex) {
+			gs_texture_destroy(tex);
+			tex = nullptr;
+		}
+		tex = gs_texture_create(bmp.width, bmp.height, GS_BGRA, 1, nullptr, GS_DYNAMIC);
+		tex_w = bmp.width;
+		tex_h = bmp.height;
+	}
+	if (tex) {
+		gs_texture_set_image(tex, bmp.bgra.data(), bmp.width * 4u, false);
+	}
+}
+
+struct MdfxSource {
+	obs_source_t *source = nullptr;
+	RenderWorker worker;
+
+	// Shared between source_update() and video thread
+	std::mutex state_mutex;
+	Composition comp;
+	std::unordered_map<std::string, LayerRenderKey> render_keys;
+	uint64_t next_generation = 1;
+
+	// GPU resources (accessed exclusively on OBS graphics thread)
+	gs_effect_t *fx_effect = nullptr;
+	FxEffectParams fx_params;
+	std::unordered_map<std::string, GpuLayer> gpu_layers;
+};
+
+void load_fx_effect(MdfxSource *ctx)
+{
+	char *effect_path = obs_module_file("effects/mdfx_fx.effect");
+	if (!effect_path) {
+		obs_log(LOG_ERROR, "Could not locate effects/mdfx_fx.effect");
+		return;
+	}
+
+	char *err = nullptr;
+	ctx->fx_effect = gs_effect_create_from_file(effect_path, &err);
+	bfree(effect_path);
+
+	if (!ctx->fx_effect) {
+		obs_log(LOG_ERROR, "Failed to compile effects/mdfx_fx.effect: %s", err ? err : "(unknown error)");
+		bfree(err);
+		return;
+	}
+	if (err)
+		bfree(err);
+
+	auto param = [&](const char *name) { return gs_effect_get_param_by_name(ctx->fx_effect, name); };
+	ctx->fx_params.image = param("image");
+	ctx->fx_params.glow_blur = param("glow_blur");
+	ctx->fx_params.tex_size = param("tex_size");
+	ctx->fx_params.content_bounds = param("content_bounds");
+	ctx->fx_params.time_cycles = param("time_cycles");
+	ctx->fx_params.enable_wavy = param("enable_wavy");
+	ctx->fx_params.color_mode = param("color_mode");
+	ctx->fx_params.enable_pulse = param("enable_pulse");
+	ctx->fx_params.amplitude = param("amplitude");
+	ctx->fx_params.frequency = param("frequency");
+	ctx->fx_params.phase = param("phase");
+	ctx->fx_params.glow_amount = param("glow_amount");
+	ctx->fx_params.layer_opacity = param("layer_opacity");
+}
+
+void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float opacity)
+{
+	const float tw = static_cast<float>(std::max<uint32_t>(1u, h.tex_width));
+	const float th = static_cast<float>(std::max<uint32_t>(1u, h.tex_height));
+
+	vec2 tsize;
+	vec2_set(&tsize, tw, th);
+	gs_effect_set_vec2(p.tex_size, &tsize);
+
+	vec4 bounds;
+	vec4_set(&bounds, static_cast<float>(h.content_x) / tw, static_cast<float>(h.content_y) / th,
+		 static_cast<float>(std::max(1, h.content_w)) / tw, static_cast<float>(std::max(1, h.content_h)) / th);
+	gs_effect_set_vec4(p.content_bounds, &bounds);
+
+	gs_effect_set_float(p.time_cycles, h.time_cycles);
+	gs_effect_set_float(p.enable_wavy, h.fx.has_wavy ? 1.0f : 0.0f);
+	gs_effect_set_float(p.color_mode, static_cast<float>(static_cast<int>(h.fx.color_fx)));
+	gs_effect_set_float(p.enable_pulse, (h.fx.has_pulse && h.fx.speed > 0.0f) ? 1.0f : 0.0f);
+	gs_effect_set_float(p.amplitude, h.fx.amplitude);
+	gs_effect_set_float(p.frequency, h.fx.frequency);
+	gs_effect_set_float(p.phase, h.fx.phase);
+	gs_effect_set_float(p.glow_amount, h.fx.has_glow ? h.fx.glow : 0.0f);
+	gs_effect_set_float(p.layer_opacity, opacity);
+}
+
+void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
+{
+	if (!h.texture || h.tex_width == 0 || h.tex_height == 0)
+		return;
+
+	const float dx = layer_x + static_cast<float>(h.draw_x);
+	const float dy = layer_y + static_cast<float>(h.draw_y);
+
+	if (!ctx->fx_effect) {
+		gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+		gs_effect_set_texture(gs_effect_get_param_by_name(def, "image"), h.texture);
+		gs_matrix_push();
+		gs_matrix_translate3f(dx, dy, 0.0f);
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+		while (gs_effect_loop(def, "Draw"))
+			gs_draw_sprite(h.texture, 0, h.tex_width, h.tex_height);
+		gs_blend_state_pop();
+		gs_matrix_pop();
+		return;
+	}
+
+	set_heading_uniforms(ctx->fx_params, h, opacity);
+
+	const bool do_glow = h.fx.has_glow && h.fx.glow > 0.0f;
+	if (!do_glow) {
+		gs_effect_set_texture(ctx->fx_params.image, h.texture);
+		gs_matrix_push();
+		gs_matrix_translate3f(dx, dy, 0.0f);
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+		while (gs_effect_loop(ctx->fx_effect, "DrawFx"))
+			gs_draw_sprite(h.texture, 0, h.tex_width, h.tex_height);
+		gs_blend_state_pop();
+		gs_matrix_pop();
+		return;
+	}
+
+	if (!h.rt_fx)
+		h.rt_fx = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	if (!h.rt_blur)
+		h.rt_blur = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	if (!h.rt_fx || !h.rt_blur)
+		return;
+
+	const float w = static_cast<float>(h.tex_width);
+	const float hh = static_cast<float>(h.tex_height);
+	vec4 clear_col;
+	vec4_zero(&clear_col);
+
+	// Pass 1: wavy -> rainbow/aurora -> pulse (* layer_opacity) into rt_fx
+	gs_texrender_reset(h.rt_fx);
+	if (!gs_texrender_begin(h.rt_fx, h.tex_width, h.tex_height))
+		return;
+	gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+	gs_ortho(0.0f, w, 0.0f, hh, -100.0f, 100.0f);
+	gs_matrix_push();
+	gs_matrix_identity();
+	gs_blend_state_push();
+	gs_enable_blending(false);
+	gs_effect_set_texture(ctx->fx_params.image, h.texture);
+	while (gs_effect_loop(ctx->fx_effect, "DrawFx"))
+		gs_draw_sprite(h.texture, 0, h.tex_width, h.tex_height);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+	gs_texrender_end(h.rt_fx);
+
+	gs_texture_t *fx_tex = gs_texrender_get_texture(h.rt_fx);
+	if (!fx_tex)
+		return;
+
+	// Pass 2: Horizontal Gaussian blur of Pass 1 alpha -> rt_blur
+	gs_texrender_reset(h.rt_blur);
+	if (!gs_texrender_begin(h.rt_blur, h.tex_width, h.tex_height))
+		return;
+	gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+	gs_ortho(0.0f, w, 0.0f, hh, -100.0f, 100.0f);
+	gs_matrix_push();
+	gs_matrix_identity();
+	gs_blend_state_push();
+	gs_enable_blending(false);
+	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
+	while (gs_effect_loop(ctx->fx_effect, "GlowBlurH"))
+		gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+	gs_texrender_end(h.rt_blur);
+
+	gs_texture_t *blur_tex = gs_texrender_get_texture(h.rt_blur);
+	if (!blur_tex)
+		return;
+
+	// Pass 3: Vertical Gaussian blur + premultiplied composite -> OBS
+	gs_matrix_push();
+	gs_matrix_translate3f(dx, dy, 0.0f);
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
+	gs_effect_set_texture(ctx->fx_params.glow_blur, blur_tex);
+	while (gs_effect_loop(ctx->fx_effect, "GlowComposite"))
+		gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+}
+
+// Migrates a legacy Hito 2/3 source (which had `markdown` instead of `mdfx_composition`) into a Composition.
+Composition composition_from_settings(obs_data_t *settings)
+{
+	const char *json_cstr = obs_data_get_string(settings, "mdfx_composition");
+	if (json_cstr && json_cstr[0] != '\0') {
+		Composition parsed;
+		if (parse_composition_json(json_cstr, parsed))
+			return parsed;
+	}
+
+	const uint32_t w = std::clamp(static_cast<uint32_t>(obs_data_get_int(settings, "width")), 64u, kMaxCanvasSize);
+	const uint32_t h = std::clamp(static_cast<uint32_t>(obs_data_get_int(settings, "height")), 64u, kMaxCanvasSize);
+	const char *legacy_md = obs_data_get_string(settings, "markdown");
+	if (legacy_md && legacy_md[0] != '\0') {
+		Composition comp;
+		comp.canvas_width = w;
+		comp.canvas_height = h;
+		Layer l;
+		l.id = "layer-legacy";
+		l.name = "Markdown";
+		l.markdown = legacy_md;
+		l.rect = {0.0, 0.0, static_cast<double>(w), static_cast<double>(h)};
+		const char *font_cstr = obs_data_get_string(settings, "font_family");
+		l.style.font_family = (font_cstr && font_cstr[0]) ? font_cstr : "Segoe UI";
+		l.style.font_size = std::clamp(static_cast<int>(obs_data_get_int(settings, "font_size")), 8, 512);
+		l.style.font_weight = std::clamp(static_cast<int>(obs_data_get_int(settings, "font_weight")), 100, 900);
+		l.style.italic = obs_data_get_bool(settings, "font_italic");
+		const auto col = static_cast<uint32_t>(obs_data_get_int(settings, "color"));
+		l.style.foreground = col ? rgba_from_obs_color(col) : RgbaColor{255, 255, 255, 255};
+		const double lh = obs_data_get_double(settings, "line_height");
+		l.style.line_height = (lh >= 0.8 && lh <= 3.0) ? lh : 1.25;
+		const char *align_cstr = obs_data_get_string(settings, "align");
+		l.style.align = (align_cstr && align_cstr[0]) ? align_cstr : "left";
+		comp.layers.push_back(std::move(l));
+		return comp;
+	}
+
+	return default_composition(w, h);
+}
+
+const char *source_get_name(void *)
+{
+	return obs_module_text("Source.Name");
+}
+
+void source_update(void *data, obs_data_t *settings)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	Composition next = composition_from_settings(settings);
+
+	std::vector<LayerRenderRequest> jobs_to_submit;
+	std::vector<std::string> layers_to_cancel;
+
+	{
+		std::lock_guard<std::mutex> lock(ctx->state_mutex);
+
+		std::unordered_set<std::string> alive_ids;
+		alive_ids.reserve(next.layers.size());
+
+		for (const auto &l : next.layers) {
+			alive_ids.insert(l.id);
+			const uint32_t rw = static_cast<uint32_t>(
+				std::clamp(std::lround(l.rect.width), 16l, static_cast<long>(kMaxCanvasSize)));
+			const uint32_t rh = static_cast<uint32_t>(
+				std::clamp(std::lround(l.rect.height), 16l, static_cast<long>(kMaxCanvasSize)));
+
+			auto it = ctx->render_keys.find(l.id);
+			const bool needs_render =
+				(it == ctx->render_keys.end()) || it->second.width != rw || it->second.height != rh ||
+				it->second.markdown != l.markdown || it->second.style != l.style;
+
+			if (needs_render) {
+				const uint64_t gen = ctx->next_generation++;
+				ctx->render_keys[l.id] = LayerRenderKey{rw, rh, l.markdown, l.style, gen};
+
+				LayerRenderRequest req;
+				req.layer_id = l.id;
+				req.generation = gen;
+				req.width = rw;
+				req.height = rh;
+				req.markdown = l.markdown;
+				req.style = l.style;
+				jobs_to_submit.push_back(std::move(req));
+			}
+		}
+
+		for (auto it = ctx->render_keys.begin(); it != ctx->render_keys.end();) {
+			if (alive_ids.find(it->first) == alive_ids.end()) {
+				layers_to_cancel.push_back(it->first);
+				it = ctx->render_keys.erase(it);
+			} else {
+				++it;
+			}
+		}
+
+		ctx->comp = std::move(next);
+	}
+
+	for (const auto &id : layers_to_cancel)
+		ctx->worker.cancel_layer(id);
+	for (auto &job : jobs_to_submit)
+		ctx->worker.submit(std::move(job));
+}
+
+void *source_create(obs_data_t *settings, obs_source_t *source)
+{
+	auto *ctx = new MdfxSource();
+	ctx->source = source;
+
+	// Ensure newly created sources always persist a valid `mdfx_composition` JSON
+	const char *existing = obs_data_get_string(settings, "mdfx_composition");
+	if (!existing || existing[0] == '\0') {
+		Composition initial = composition_from_settings(settings);
+		obs_data_set_string(settings, "mdfx_composition", serialize_composition_json(initial).c_str());
+	}
+
+	obs_enter_graphics();
+	load_fx_effect(ctx);
+	obs_leave_graphics();
+
+	ctx->worker.start();
+	source_update(ctx, settings);
+	return ctx;
+}
+
+void source_destroy(void *data)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	ctx->worker.stop();
+
+	obs_enter_graphics();
+	for (auto &[_, gl] : ctx->gpu_layers)
+		destroy_gpu_layer(gl);
+	ctx->gpu_layers.clear();
+	if (ctx->fx_effect) {
+		gs_effect_destroy(ctx->fx_effect);
+		ctx->fx_effect = nullptr;
+	}
+	obs_leave_graphics();
+
+	delete ctx;
+}
+
+uint32_t source_get_width(void *data)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	std::lock_guard<std::mutex> lock(ctx->state_mutex);
+	return ctx->comp.canvas_width;
+}
+
+uint32_t source_get_height(void *data)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	std::lock_guard<std::mutex> lock(ctx->state_mutex);
+	return ctx->comp.canvas_height;
+}
+
+void source_get_defaults(obs_data_t *settings)
+{
+	obs_data_set_default_int(settings, "width", kDefaultWidth);
+	obs_data_set_default_int(settings, "height", kDefaultHeight);
+	obs_data_set_default_string(settings, "mdfx_composition",
+				    serialize_composition_json(default_composition(kDefaultWidth, kDefaultHeight))
+					    .c_str());
+}
+
+obs_properties_t *source_get_properties(void *)
+{
+	obs_properties_t *props = obs_properties_create();
+	obs_properties_add_text(props, "mdfx_hint", obs_module_text("Source.UseDockHint"), OBS_TEXT_INFO);
+	obs_properties_add_text(props, "mdfx_composition", obs_module_text("Source.CompositionJson"),
+				OBS_TEXT_MULTILINE);
+	return props;
+}
+
+void source_video_tick(void *data, float seconds)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	for (auto &[_, gl] : ctx->gpu_layers) {
+		for (auto &h : gl.headings) {
+			if (h.fx.speed > 0.0f) {
+				h.time_cycles += seconds * h.fx.speed;
+				if (h.time_cycles >= 1000.0f)
+					h.time_cycles = std::fmod(h.time_cycles, 1000.0f);
+			}
+		}
+	}
+}
+
+void source_video_render(void *data, gs_effect_t *)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+
+	// Snapshot active composition & expected generations quickly under lock
+	Composition comp_snapshot;
+	std::unordered_map<std::string, uint64_t> expected_gens;
+	{
+		std::lock_guard<std::mutex> lock(ctx->state_mutex);
+		comp_snapshot = ctx->comp;
+		for (const auto &[id, key] : ctx->render_keys)
+			expected_gens[id] = key.generation;
+	}
+
+	// Remove GPU textures for deleted layers
+	for (auto it = ctx->gpu_layers.begin(); it != ctx->gpu_layers.end();) {
+		if (expected_gens.find(it->first) == expected_gens.end()) {
+			destroy_gpu_layer(it->second);
+			it = ctx->gpu_layers.erase(it);
+		} else {
+			++it;
+		}
+	}
+
+	// Drain newly rasterized layers from worker thread and upload to GPU
+	auto results = ctx->worker.take_results();
+	for (auto &res : results) {
+		auto gen_it = expected_gens.find(res.layer_id);
+		if (gen_it == expected_gens.end())
+			continue; // layer deleted while rendering
+
+		auto &gl = ctx->gpu_layers[res.layer_id];
+		if (res.generation < gl.expected_generation)
+			continue; // stale result
+		gl.expected_generation = res.generation;
+
+		upload_bgra_texture(gl.body_texture, gl.body_width, gl.body_height, res.output.body);
+
+		std::unordered_map<int, float> prev_time;
+		for (const auto &old_h : gl.headings)
+			prev_time[old_h.fx_id] = old_h.time_cycles;
+
+		const auto &src_headings = res.output.headings;
+		while (gl.headings.size() > src_headings.size()) {
+			destroy_gpu_heading(gl.headings.back());
+			gl.headings.pop_back();
+		}
+		if (gl.headings.size() < src_headings.size())
+			gl.headings.resize(src_headings.size());
+
+		for (size_t i = 0; i < src_headings.size(); ++i) {
+			const auto &src = src_headings[i];
+			auto &dst = gl.headings[i];
+			dst.fx_id = src.fx_id;
+			dst.draw_x = src.draw_x;
+			dst.draw_y = src.draw_y;
+			dst.content_x = src.content_x;
+			dst.content_y = src.content_y;
+			dst.content_w = src.content_w;
+			dst.content_h = src.content_h;
+			dst.fx = src.fx;
+
+			auto pit = prev_time.find(src.fx_id);
+			dst.time_cycles = (pit != prev_time.end()) ? pit->second : 0.0f;
+
+			upload_bgra_texture(dst.texture, dst.tex_width, dst.tex_height, src.bitmap);
+
+			if (!dst.fx.has_glow || dst.fx.glow <= 0.0f) {
+				if (dst.rt_fx) {
+					gs_texrender_destroy(dst.rt_fx);
+					dst.rt_fx = nullptr;
+				}
+				if (dst.rt_blur) {
+					gs_texrender_destroy(dst.rt_blur);
+					dst.rt_blur = nullptr;
+				}
+			}
+		}
+	}
+
+	// Optional solid canvas background
+	if (comp_snapshot.background.a > 0) {
+		gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
+		gs_eparam_t *color_param = gs_effect_get_param_by_name(solid, "color");
+		vec4 bg;
+		vec4_set(&bg, static_cast<float>(comp_snapshot.background.r) / 255.0f,
+			 static_cast<float>(comp_snapshot.background.g) / 255.0f,
+			 static_cast<float>(comp_snapshot.background.b) / 255.0f,
+			 static_cast<float>(comp_snapshot.background.a) / 255.0f);
+		gs_effect_set_vec4(color_param, &bg);
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA);
+		while (gs_effect_loop(solid, "Solid"))
+			gs_draw_sprite(nullptr, 0, comp_snapshot.canvas_width, comp_snapshot.canvas_height);
+		gs_blend_state_pop();
+	}
+
+	// Draw layers in z-order (bottom to top)
+	for (const auto &layer : comp_snapshot.layers) {
+		if (!effective_visible(comp_snapshot, layer) || layer.opacity <= 0.001)
+			continue;
+
+		auto it = ctx->gpu_layers.find(layer.id);
+		if (it == ctx->gpu_layers.end())
+			continue;
+
+		auto &gl = it->second;
+		const float lx = static_cast<float>(layer.rect.x);
+		const float ly = static_cast<float>(layer.rect.y);
+		const float op = static_cast<float>(std::clamp(layer.opacity, 0.0, 1.0));
+
+		// Static Markdown body of this layer
+		if (gl.body_texture) {
+			gs_matrix_push();
+			gs_matrix_translate3f(lx, ly, 0.0f);
+			gs_blend_state_push();
+			gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+			if (ctx->fx_effect) {
+				gs_effect_set_texture(ctx->fx_params.image, gl.body_texture);
+				gs_effect_set_float(ctx->fx_params.layer_opacity, op);
+				while (gs_effect_loop(ctx->fx_effect, "DrawPremul"))
+					gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
+			} else {
+				gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+				gs_effect_set_texture(gs_effect_get_param_by_name(def, "image"), gl.body_texture);
+				while (gs_effect_loop(def, "Draw"))
+					gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
+			}
+			gs_blend_state_pop();
+			gs_matrix_pop();
+		}
+
+		// Animated GPU FX headings of this layer
+		for (auto &h : gl.headings)
+			draw_heading_gpu(ctx, h, lx, ly, op);
+	}
+}
+
+} // namespace
+
+void register_source()
+{
+	obs_source_info info = {};
+	info.id = "mdfx_source";
+	info.type = OBS_SOURCE_TYPE_INPUT;
+	info.output_flags = OBS_SOURCE_VIDEO | OBS_SOURCE_CUSTOM_DRAW;
+	info.get_name = source_get_name;
+	info.create = source_create;
+	info.destroy = source_destroy;
+	info.get_width = source_get_width;
+	info.get_height = source_get_height;
+	info.get_defaults = source_get_defaults;
+	info.get_properties = source_get_properties;
+	info.update = source_update;
+	info.video_tick = source_video_tick;
+	info.video_render = source_video_render;
+
+	obs_register_source(&info);
+}
+
+} // namespace mdfx

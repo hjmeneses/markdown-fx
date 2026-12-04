@@ -1,0 +1,223 @@
+uniform float4x4 ViewProj;
+uniform texture2d image;
+uniform texture2d glow_blur;
+
+uniform float2 tex_size;
+uniform float4 content_bounds; // (pad_x / tex_w, pad_y / tex_h, content_w / tex_w, content_h / tex_h)
+uniform float time_cycles;
+
+uniform float enable_wavy;
+uniform float color_mode;      // 0 = none, 1 = rainbow, 2 = aurora
+uniform float enable_pulse;
+
+uniform float amplitude;       // px [0..64]
+uniform float frequency;       // waves per heading width [0..4]
+uniform float phase;           // turns [0..1]
+uniform float glow_amount;     // [0..1]
+uniform float layer_opacity;   // [0..1]
+
+sampler_state def_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = vert_in.uv;
+	return vert_out;
+}
+
+// Rainbow palette matching obs-markdown-fx/fx.js:
+// ['#ff1f4b', '#ff8a00', '#ffe600', '#38f000', '#00e1ff', '#2f6bff', '#b400ff', '#ff1f4b']
+float3 sample_rainbow(float t)
+{
+	float x = frac(t) * 7.0;
+	if (x < 1.0)
+		return lerp(float3(1.000, 0.122, 0.294), float3(1.000, 0.541, 0.000), x);
+	if (x < 2.0)
+		return lerp(float3(1.000, 0.541, 0.000), float3(1.000, 0.902, 0.000), x - 1.0);
+	if (x < 3.0)
+		return lerp(float3(1.000, 0.902, 0.000), float3(0.220, 0.941, 0.000), x - 2.0);
+	if (x < 4.0)
+		return lerp(float3(0.220, 0.941, 0.000), float3(0.000, 0.882, 1.000), x - 3.0);
+	if (x < 5.0)
+		return lerp(float3(0.000, 0.882, 1.000), float3(0.184, 0.420, 1.000), x - 4.0);
+	if (x < 6.0)
+		return lerp(float3(0.184, 0.420, 1.000), float3(0.706, 0.000, 1.000), x - 5.0);
+	return lerp(float3(0.706, 0.000, 1.000), float3(1.000, 0.122, 0.294), x - 6.0);
+}
+
+// Aurora palette matching obs-markdown-fx/fx.js:
+// ['#00ffa3', '#00d5ff', '#6c63ff', '#ff5ad8', '#00ffa3']
+float3 sample_aurora(float t)
+{
+	float x = frac(t) * 4.0;
+	if (x < 1.0)
+		return lerp(float3(0.000, 1.000, 0.639), float3(0.000, 0.835, 1.000), x);
+	if (x < 2.0)
+		return lerp(float3(0.000, 0.835, 1.000), float3(0.424, 0.388, 1.000), x - 1.0);
+	if (x < 3.0)
+		return lerp(float3(0.424, 0.388, 1.000), float3(1.000, 0.353, 0.847), x - 2.0);
+	return lerp(float3(1.000, 0.353, 0.847), float3(0.000, 1.000, 0.639), x - 3.0);
+}
+
+// Pass 1: wavy (real GPU sine wave) -> rainbow/aurora -> pulse (scale + opacity)
+float4 PSDrawFx(VertInOut vert_in) : TARGET
+{
+	float2 uv = vert_in.uv;
+
+	float p = (enable_pulse > 0.5) ? (0.5 - 0.5 * cos(6.2831853 * time_cycles)) : 0.0;
+	float scale = 1.0 + 0.03 * p;
+	float pulse_alpha = 1.0 - 0.4 * p;
+
+	float2 center = content_bounds.xy + content_bounds.zw * 0.5;
+	float2 uv_p = (uv - center) / scale + center;
+
+	float u = (uv_p.x - content_bounds.x) / max(content_bounds.z, 0.0001);
+
+	float2 uv_sample = uv_p;
+	if (enable_wavy > 0.5 && amplitude > 0.0) {
+		float dy_px = amplitude * sin(6.2831853 * (frequency * u + phase - time_cycles));
+		uv_sample.y -= dy_px / max(tex_size.y, 1.0);
+	}
+
+	if (uv_sample.x < 0.0 || uv_sample.x > 1.0 || uv_sample.y < 0.0 || uv_sample.y > 1.0)
+		return float4(0.0, 0.0, 0.0, 0.0);
+
+	// Source texture is premultiplied RGBA/BGRA
+	float4 col = image.Sample(def_sampler, uv_sample);
+
+	if (color_mode > 1.5) {
+		col.rgb = sample_aurora(u - time_cycles) * col.a;
+	} else if (color_mode > 0.5) {
+		col.rgb = sample_rainbow(u - time_cycles) * col.a;
+	}
+
+	col *= pulse_alpha * layer_opacity;
+	return col;
+}
+
+float4 PSDrawPremul(VertInOut vert_in) : TARGET
+{
+	return image.Sample(def_sampler, vert_in.uv) * layer_opacity;
+}
+
+// Pass 2: Separable horizontal Gaussian blur of Pass 1 alpha (R = inner glow, G = outer glow)
+float4 PSGlowBlurH(VertInOut vert_in) : TARGET
+{
+	float2 uv = vert_in.uv;
+	float inv_w = 1.0 / max(tex_size.x, 1.0);
+
+	float sigma_in = max(1.0, (4.0 + glow_amount * 10.0) * 0.5);
+	float sigma_out = max(2.0, (10.0 + glow_amount * 30.0) * 0.5);
+
+	float step_in = max(1.0, (2.5 * sigma_in) / 12.0);
+	float step_out = max(1.0, (2.5 * sigma_out) / 16.0);
+
+	float sum_in = 0.0;
+	float wsum_in = 0.0;
+	for (int i = -12; i <= 12; ++i) {
+		float d = float(i) * step_in;
+		float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
+		sum_in += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
+		wsum_in += w;
+	}
+
+	float sum_out = 0.0;
+	float wsum_out = 0.0;
+	for (int j = -16; j <= 16; ++j) {
+		float d = float(j) * step_out;
+		float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
+		sum_out += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
+		wsum_out += w;
+	}
+
+	return float4(sum_in / max(wsum_in, 0.0001), sum_out / max(wsum_out, 0.0001), 0.0, 1.0);
+}
+
+// Pass 3: Separable vertical Gaussian blur + premultiplied composite of foreground over glow
+float4 PSGlowComposite(VertInOut vert_in) : TARGET
+{
+	float2 uv = vert_in.uv;
+	float inv_h = 1.0 / max(tex_size.y, 1.0);
+
+	float sigma_in = max(1.0, (4.0 + glow_amount * 10.0) * 0.5);
+	float sigma_out = max(2.0, (10.0 + glow_amount * 30.0) * 0.5);
+
+	float step_in = max(1.0, (2.5 * sigma_in) / 12.0);
+	float step_out = max(1.0, (2.5 * sigma_out) / 16.0);
+
+	float sum_in = 0.0;
+	float wsum_in = 0.0;
+	for (int i = -12; i <= 12; ++i) {
+		float d = float(i) * step_in;
+		float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
+		sum_in += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).r * w;
+		wsum_in += w;
+	}
+
+	float sum_out = 0.0;
+	float wsum_out = 0.0;
+	for (int j = -16; j <= 16; ++j) {
+		float d = float(j) * step_out;
+		float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
+		sum_out += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).g * w;
+		wsum_out += w;
+	}
+
+	float blur_in = sum_in / max(wsum_in, 0.0001);
+	float blur_out = sum_out / max(wsum_out, 0.0001);
+
+	// Dual white drop-shadow matching obs-markdown-fx/fx.js
+	float a_in = saturate(blur_in * min(1.0, glow_amount * 1.4));
+	float a_out = saturate(blur_out * min(1.0, glow_amount * 0.9));
+	float a_glow = a_in + a_out * (1.0 - a_in);
+	float4 glow_col = float4(a_glow, a_glow, a_glow, a_glow);
+
+	float4 fg = image.Sample(def_sampler, uv);
+	return fg + glow_col * (1.0 - fg.a);
+}
+
+technique DrawPremul
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawPremul(vert_in);
+	}
+}
+
+technique DrawFx
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSDrawFx(vert_in);
+	}
+}
+
+technique GlowBlurH
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSGlowBlurH(vert_in);
+	}
+}
+
+technique GlowComposite
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSGlowComposite(vert_in);
+	}
+}
