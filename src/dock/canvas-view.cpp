@@ -79,14 +79,15 @@ QString preview_markdown_text(const Layer &layer)
 	};
 	static constexpr HeadingCss kHeadings[] = {
 		{1, 2.0, 0.3, 800}, {2, 1.5, 0.35, 700}, {3, 1.25, 0.4, 700},
-		{4, 1.0, 0.5, 700}, {5, 1.0, 0.5, 700}, {6, 1.0, 0.5, 700},
+		{4, 1.0, 0.5, 700}, {5, 1.0, 0.5, 700},  {6, 1.0, 0.5, 700},
 	};
 	const double base = static_cast<double>(layer.style.font_size);
 	QString css;
 	for (const auto &h : kHeadings) {
 		const double size = base * h.em;
 		// .mdfx-layer p.x outranks the template's ".mdfx-layer p" margin rule
-		css += QStringLiteral(".mdfx-layer p.mdfx-qt-h%1{font-size:%2px;margin-top:%3px;margin-bottom:%3px;font-weight:%4;}\n")
+		css += QStringLiteral(
+			       ".mdfx-layer p.mdfx-qt-h%1{font-size:%2px;margin-top:%3px;margin-bottom:%3px;font-weight:%4;}\n")
 			       .arg(h.level)
 			       .arg(std::lround(size))
 			       .arg(std::lround(size * h.margin_em))
@@ -242,7 +243,8 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 			h = Qt::AlignJustify;
 		const Qt::Alignment v = (layer_.placeholder == "title") ? Qt::AlignVCenter : Qt::AlignTop;
 		const char *key = (layer_.placeholder == "title") ? "Dock.PlaceholderTitle" : "Dock.PlaceholderBody";
-		painter->drawText(box, static_cast<int>(h | v) | Qt::TextWordWrap, QString::fromUtf8(obs_module_text(key)));
+		painter->drawText(box, static_cast<int>(h | v) | Qt::TextWordWrap,
+				  QString::fromUtf8(obs_module_text(key)));
 	} else {
 		// Render lightweight HTML preview inside layer rect
 		QTextDocument doc;
