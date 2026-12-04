@@ -29,6 +29,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QKeyEvent>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QRegularExpression>
 #include <QResizeEvent>
 #include <QTextDocument>
 #include <QTextOption>
@@ -55,7 +56,40 @@ QString preview_markdown_text(const Layer &layer)
 	MarkdownDocument doc = build_markdown_html(
 		layer.markdown, layer.style, static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.width))),
 		static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.height))));
-	return QString::fromStdString(doc.html);
+	QString html = QString::fromStdString(doc.html);
+
+	// QTextDocument forces its own size on <h1>..<h6> and ignores any CSS font-size there
+	// (rule or inline), so every title previewed at ~18pt whatever the layer size. Turn the
+	// headings into paragraphs with px sizes derived from the layer font, matching the
+	// em values of the real renderer (markdown-html.cpp).
+	static const QRegularExpression open_re(QStringLiteral("<h([1-6])(?:\\s[^>]*)?>"));
+	static const QRegularExpression close_re(QStringLiteral("</h([1-6])>"));
+	html.replace(open_re, QStringLiteral("<p class=\"mdfx-qt-h\\1\">"));
+	html.replace(close_re, QStringLiteral("</p>"));
+
+	struct HeadingCss {
+		int level;
+		double em;
+		double margin_em;
+		int weight;
+	};
+	static constexpr HeadingCss kHeadings[] = {
+		{1, 2.0, 0.3, 800}, {2, 1.5, 0.35, 700}, {3, 1.25, 0.4, 700},
+		{4, 1.0, 0.5, 700}, {5, 1.0, 0.5, 700}, {6, 1.0, 0.5, 700},
+	};
+	const double base = static_cast<double>(layer.style.font_size);
+	QString css;
+	for (const auto &h : kHeadings) {
+		const double size = base * h.em;
+		// .mdfx-layer p.x outranks the template's ".mdfx-layer p" margin rule
+		css += QStringLiteral(".mdfx-layer p.mdfx-qt-h%1{font-size:%2px;margin-top:%3px;margin-bottom:%3px;font-weight:%4;}\n")
+			       .arg(h.level)
+			       .arg(std::lround(size))
+			       .arg(std::lround(size * h.margin_em))
+			       .arg(h.weight);
+	}
+	html.replace(QStringLiteral("</style>"), css + QStringLiteral("</style>"));
+	return html;
 }
 
 QString fx_badge_summary(const std::string &markdown)
