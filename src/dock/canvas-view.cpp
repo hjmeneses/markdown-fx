@@ -97,6 +97,12 @@ void LayerItem::syncFromLayer(const Layer &layer, bool locked, bool selected)
 	update();
 }
 
+void LayerItem::viewScaleChanged()
+{
+	prepareGeometryChange();
+	update();
+}
+
 LayerRect LayerItem::currentRect() const
 {
 	return layer_.rect;
@@ -371,6 +377,9 @@ void LayerItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
 CanvasView::CanvasView(QWidget *parent) : QGraphicsView(parent)
 {
 	scene_ = new QGraphicsScene(this);
+	// Few items, and their bounding rect follows the view zoom: a BSP index can keep stale
+	// entries for deleted layers and paint a dangling item (crash when switching sources).
+	scene_->setItemIndexMethod(QGraphicsScene::NoIndex);
 	setScene(scene_);
 	setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing | QPainter::SmoothPixmapTransform);
 	setViewportUpdateMode(QGraphicsView::FullViewportUpdate);
@@ -445,6 +454,8 @@ void CanvasView::fitCanvas()
 	const qreal ch = static_cast<qreal>(comp_.canvas_height);
 	const qreal pad = std::max(cw, ch) * 0.04;
 	fitInView(QRectF(-pad, -pad, cw + pad * 2.0, ch + pad * 2.0), Qt::KeepAspectRatio);
+	for (auto &[id, item] : items_)
+		item->viewScaleChanged();
 }
 
 LayerRect CanvasView::snapMove(const std::string &id, const LayerRect &candidate, bool disable_snap)

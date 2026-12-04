@@ -321,7 +321,29 @@ Composition default_composition(uint32_t width, uint32_t height)
 	return comp;
 }
 
+namespace {
+bool parse_composition_json_impl(const std::string &json_str, Composition &out, std::string *error);
+}
+
 bool parse_composition_json(const std::string &json_str, Composition &out, std::string *error)
+{
+	// value() and get<>() throw type_error on unexpected types; this is called from Qt slots
+	// and from OBS callbacks, where an escaping exception ends in std::terminate.
+	try {
+		return parse_composition_json_impl(json_str, out, error);
+	} catch (const std::exception &e) {
+		if (error)
+			*error = std::string("Composición inválida: ") + e.what();
+		return false;
+	} catch (...) {
+		if (error)
+			*error = "Composición inválida.";
+		return false;
+	}
+}
+
+namespace {
+bool parse_composition_json_impl(const std::string &json_str, Composition &out, std::string *error)
 {
 	if (json_str.empty()) {
 		if (error)
@@ -464,6 +486,7 @@ bool parse_composition_json(const std::string &json_str, Composition &out, std::
 	out = std::move(comp);
 	return true;
 }
+} // namespace
 
 std::string serialize_composition_json(const Composition &comp)
 {
@@ -520,7 +543,8 @@ std::string serialize_composition_json(const Composition &comp)
 	}
 	j["layers"] = std::move(jlayers);
 
-	return j.dump();
+	// replace: invalid UTF-8 in a name or text must not throw (an exception here would abort OBS)
+	return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
 bool find_first_heading_fx(const std::string &markdown, int &out_line, FxConfig &out_fx)

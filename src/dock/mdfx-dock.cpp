@@ -641,6 +641,15 @@ void MdfxDock::refreshSources()
 		&names);
 	std::sort(names.begin(), names.end());
 
+	// Follow the active source by reference, not by name: after a rename the old name is
+	// gone from the list and the dock would jump to another source.
+	if (active_source_) {
+		OBSSourceAutoRelease cur = obs_weak_source_get_source(active_source_);
+		const char *cur_name = cur ? obs_source_get_name(cur) : nullptr;
+		if (cur_name && cur_name[0])
+			active_source_name_ = cur_name;
+	}
+
 	updating_ui_ = true;
 	source_combo_->clear();
 	if (names.empty()) {

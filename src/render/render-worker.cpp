@@ -116,10 +116,19 @@ void RenderWorker::run()
 				continue;
 		}
 
-		MarkdownDocument doc = build_markdown_html(job.markdown, job.style, job.width, job.height);
-
+		// An exception escaping this thread calls std::terminate and takes OBS down with it.
+		MarkdownDocument doc;
 		LayeredRenderOutput layered;
-		if (!rasterizer.render_layered(doc, job.width, job.height, layered)) {
+		bool ok = false;
+		try {
+			doc = build_markdown_html(job.markdown, job.style, job.width, job.height);
+			ok = rasterizer.render_layered(doc, job.width, job.height, layered);
+		} catch (const std::exception &e) {
+			obs_log(LOG_ERROR, "RenderWorker exception on layer '%s': %s", job.layer_id.c_str(), e.what());
+		} catch (...) {
+			obs_log(LOG_ERROR, "RenderWorker unknown exception on layer '%s'", job.layer_id.c_str());
+		}
+		if (!ok) {
 			obs_log(LOG_WARNING, "RenderWorker failed to rasterize layer '%s' (%ux%u)",
 				job.layer_id.c_str(), job.width, job.height);
 			continue;
