@@ -245,10 +245,23 @@ void FontManager::registerFamily(const QString &family, const QStringList &paths
 {
 	std::vector<std::string> utf8_paths;
 	utf8_paths.reserve(static_cast<size_t>(paths.size()));
+	QStringList registered;
 	for (const QString &p : paths) {
-		if (QFontDatabase::addApplicationFont(p) < 0)
+		const int id = QFontDatabase::addApplicationFont(p);
+		if (id < 0)
 			obs_log(LOG_WARNING, "Fonts: Qt could not load %s", p.toUtf8().constData());
+		else
+			registered += QFontDatabase::applicationFontFamilies(id);
 		utf8_paths.push_back(p.toStdString());
+	}
+	// Static instances cut from a variable font name themselves after the default instance
+	// ("Montserrat Thin"). DirectWrite reads the typographic family, but fontconfig (Linux) and
+	// Core Text can register the legacy name, and then "Montserrat" would fall back to another font.
+	// QFont::insertSubstitution would fix it too, but its table has no lock and render workers read it.
+	if (!registered.isEmpty() && !registered.contains(family, Qt::CaseInsensitive)) {
+		fonts::set_family_alias(family.toStdString(), registered.front().toStdString());
+		obs_log(LOG_INFO, "Fonts: '%s' is registered as '%s'", family.toUtf8().constData(),
+			registered.front().toUtf8().constData());
 	}
 	fonts::add_family_files(family.toStdString(), utf8_paths);
 	setState(family, State::Ready);

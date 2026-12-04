@@ -18,6 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "fx-preview.hpp"
 
+#include "fonts/font-registry.hpp"
+
 #include <QFontDatabase>
 #include <QFontMetricsF>
 #include <QLinearGradient>
@@ -76,8 +78,9 @@ QBrush fill_brush(const StyledText &st, const QRectF &bounds)
 QFont font_for_family(const QString &family, int weight, bool italic)
 {
 	QFont f;
-	if (!family.isEmpty() && QFontDatabase::hasFamily(family))
-		f.setFamilies({family});
+	const QString real = QString::fromStdString(fonts::family_alias(family.toStdString()));
+	if (!real.isEmpty() && QFontDatabase::hasFamily(real))
+		f.setFamilies({real});
 	f.setWeight(static_cast<QFont::Weight>(std::clamp(weight, 100, 900)));
 	f.setItalic(italic);
 	return f;

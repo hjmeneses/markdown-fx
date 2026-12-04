@@ -37,6 +37,13 @@ std::vector<std::string> font_files();
 // True when the family has at least one registered file (case-insensitive).
 bool has_family(const std::string &family);
 
+// Static fonts cut from a variable font can carry a legacy family name ("Montserrat Thin") that
+// fontconfig and Core Text register instead of the typographic one. Qt code asks for the name the
+// platform knows through family_alias(); it returns the family itself when there is no alias.
+// DirectWrite reads the typographic name, so the Direct2D renderer does not need it.
+void set_family_alias(const std::string &family, const std::string &platform_family);
+std::string family_alias(const std::string &family);
+
 // Increases every time new font files are registered. Renderers rebuild their collection when it changes.
 uint64_t font_epoch();
 

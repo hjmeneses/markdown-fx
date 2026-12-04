@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "canvas-view.hpp"
 
+#include "fonts/font-registry.hpp"
 #include "render/markdown-html.hpp"
 
 #include <QAbstractTextDocumentLayout>
@@ -52,8 +53,11 @@ QColor to_qcolor(const RgbaColor &c)
 // the canvas text matches what renders in OBS).
 QString preview_markdown_text(const Layer &layer)
 {
+	// QTextDocument looks fonts up by the name Qt registered (see fonts::family_alias)
+	LayerStyle style = layer.style;
+	style.font_family = fonts::family_alias(style.font_family);
 	MarkdownDocument doc = build_markdown_html(
-		layer.markdown, layer.style, static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.width))),
+		layer.markdown, style, static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.width))),
 		static_cast<uint32_t>(std::max(16.0, std::round(layer.rect.height))));
 	return QString::fromStdString(doc.html);
 }

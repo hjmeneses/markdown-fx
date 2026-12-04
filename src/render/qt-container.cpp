@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "html-rasterizer.hpp"
 #include "layered-render.hpp"
+#include "fonts/font-registry.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -92,8 +93,9 @@ QString resolve_font_family(const char *face_list)
 			const QString generic = generic_family(item.toLower());
 			if (!generic.isEmpty())
 				return generic;
-			if (QFontDatabase::hasFamily(item))
-				return item;
+			const QString real = QString::fromStdString(fonts::family_alias(item.toStdString()));
+			if (QFontDatabase::hasFamily(real))
+				return real;
 		}
 	}
 	return QFontDatabase::systemFont(QFontDatabase::GeneralFont).family();

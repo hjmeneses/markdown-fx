@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "fonts/font-catalog.hpp"
 #include "fonts/font-manager.hpp"
+#include "fonts/font-registry.hpp"
 
 #include <obs-module.h>
 
@@ -47,9 +48,15 @@ QString T(const char *key)
 	return QString::fromUtf8(obs_module_text(key));
 }
 
+// Name Qt registered the family under (it can differ from the catalog name, see font-registry.hpp).
+QString qt_family(const QString &family)
+{
+	return QString::fromStdString(fonts::family_alias(family.toStdString()));
+}
+
 bool family_available(const QString &family)
 {
-	return QFontDatabase::hasFamily(family);
+	return QFontDatabase::hasFamily(qt_family(family));
 }
 
 // Small status glyphs drawn in code: cloud (not downloaded), dots (downloading), check (ready), cross (failed).
@@ -124,7 +131,7 @@ void FontPicker::refreshFace()
 	QString label = family_.isEmpty() ? QStringLiteral("Segoe UI") : family_;
 	QFont f = QWidget::font();
 	if (family_available(label))
-		f.setFamilies({label});
+		f.setFamilies({qt_family(label)});
 	setFont(f);
 
 	auto *fm = FontManager::instance();
@@ -243,7 +250,7 @@ void FontPickerPopup::decorateItem(QListWidgetItem *item) const
 	QFont f = list_->font();
 	f.setPointSizeF(f.pointSizeF() + 3.0);
 	if (family_available(family))
-		f.setFamilies({family});
+		f.setFamilies({qt_family(family)});
 	item->setFont(f);
 
 	if (google) {

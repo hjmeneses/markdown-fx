@@ -87,6 +87,25 @@ bool has_family(const std::string &family)
 	return it != families().end() && !it->second.empty();
 }
 
+std::map<std::string, std::string> &aliases()
+{
+	static std::map<std::string, std::string> m;
+	return m;
+}
+
+void set_family_alias(const std::string &family, const std::string &platform_family)
+{
+	std::lock_guard<std::mutex> lock(registry_mutex());
+	aliases()[lower(family)] = platform_family;
+}
+
+std::string family_alias(const std::string &family)
+{
+	std::lock_guard<std::mutex> lock(registry_mutex());
+	auto it = aliases().find(lower(family));
+	return it != aliases().end() ? it->second : family;
+}
+
 uint64_t font_epoch()
 {
 	return g_epoch.load();
