@@ -21,6 +21,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "canvas-view.hpp"
 #include "obs-preview.hpp"
 #include "undo-commands.hpp"
+#include "widgets/font-picker.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
@@ -29,7 +30,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QColorDialog>
 #include <QComboBox>
 #include <QDoubleSpinBox>
-#include <QFontComboBox>
 #include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
@@ -295,7 +295,7 @@ void MdfxDock::buildUi()
 	auto *sl = new QGridLayout(styleBox);
 	sl->setSpacing(5);
 
-	font_combo_ = new QFontComboBox(styleBox);
+	font_combo_ = new mdfx::FontPicker(styleBox);
 	sl->addWidget(font_combo_, 0, 0, 1, 4);
 
 	spin_font_size_ = new QSpinBox(styleBox);
@@ -654,7 +654,7 @@ void MdfxDock::connectSignals()
 		mdfx::Composition next = comp_;
 		for (auto &l : next.layers) {
 			if (l.id == selected_id_) {
-				l.style.font_family = font_combo_->currentFont().family().toStdString();
+				l.style.font_family = font_combo_->family().toStdString();
 				l.style.font_size = spin_font_size_->value();
 				l.style.font_weight = combo_weight_->currentData().toInt();
 				l.style.italic = btn_italic_->isChecked();
@@ -664,7 +664,7 @@ void MdfxDock::connectSignals()
 		}
 		commitChange(T("Dock.Section.Style"), next, selected_id_, mdfx::UndoMergeStyle);
 	};
-	connect(font_combo_, &QFontComboBox::currentFontChanged, this, onStyleChanged);
+	connect(font_combo_, &mdfx::FontPicker::familyChosen, this, onStyleChanged);
 	connect(spin_font_size_, QOverload<int>::of(&QSpinBox::valueChanged), this, onStyleChanged);
 	connect(combo_weight_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, onStyleChanged);
 	connect(btn_italic_, &QToolButton::toggled, this, onStyleChanged);
@@ -1178,7 +1178,7 @@ void MdfxDock::syncInspector()
 	slider_opacity_->setValue(op_pct);
 	lbl_opacity_->setText(QString("%1%").arg(op_pct));
 
-	font_combo_->setCurrentFont(QFont(QString::fromStdString(l->style.font_family)));
+	font_combo_->setFamily(QString::fromStdString(l->style.font_family));
 	spin_font_size_->setValue(l->style.font_size);
 
 	int widx = combo_weight_->findData(l->style.font_weight);

@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QMainWindow>
 
 #include "dock/mdfx-dock.hpp"
+#include "fonts/font-manager.hpp"
 #include "source/mdfx-source.hpp"
 
 OBS_DECLARE_MODULE()
@@ -35,6 +36,10 @@ const char *obs_module_description(void)
 
 bool obs_module_load(void)
 {
+	// Cached Google Fonts must be registered before OBS loads the scene collection and creates sources.
+	mdfx::FontManager::create();
+	mdfx::FontManager::instance()->loadCache();
+
 	mdfx::register_source();
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
@@ -51,5 +56,6 @@ bool obs_module_load(void)
 
 void obs_module_unload(void)
 {
+	mdfx::FontManager::destroy();
 	obs_log(LOG_INFO, "plugin unloaded");
 }

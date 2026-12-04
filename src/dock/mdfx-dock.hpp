@@ -32,7 +32,6 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
-class QFontComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -46,6 +45,7 @@ class ObsPreviewWidget;
 
 namespace mdfx {
 class CanvasView;
+class FontPicker;
 }
 
 class MdfxDock : public QWidget {
@@ -146,7 +146,7 @@ private:
 	QSlider *slider_opacity_ = nullptr;
 	QLabel *lbl_opacity_ = nullptr;
 
-	QFontComboBox *font_combo_ = nullptr;
+	mdfx::FontPicker *font_combo_ = nullptr;
 	QSpinBox *spin_font_size_ = nullptr;
 	QComboBox *combo_weight_ = nullptr;
 	QToolButton *btn_italic_ = nullptr;

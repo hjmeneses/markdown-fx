@@ -18,6 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "mdfx-source.hpp"
 
+#include "fonts/font-catalog.hpp"
+#include "fonts/font-registry.hpp"
 #include "model/composition.hpp"
 #include "model/fx-config.hpp"
 #include "render/layer-style.hpp"
@@ -165,6 +167,7 @@ struct MdfxSource {
 	Composition comp;
 	std::unordered_map<std::string, LayerRenderKey> render_keys;
 	uint64_t next_generation = 1;
+	uint64_t font_epoch = 0; // fonts::font_epoch() the current textures were requested with
 
 	// GPU resources (accessed exclusively on OBS graphics thread)
 	gs_effect_t *fx_effect = nullptr;
@@ -383,16 +386,39 @@ const char *source_get_name(void *)
 	return obs_module_text("Source.Name");
 }
 
+// Asks FontManager for catalog Google Fonts the composition uses but that are not cached yet
+// (e.g. a scene collection imported from another PC). Until they arrive the renderer falls back to Segoe UI.
+void request_missing_fonts(const Composition &comp)
+{
+	std::unordered_set<std::string> asked;
+	for (const auto &l : comp.layers) {
+		const std::string &family = l.style.font_family;
+		if (asked.count(family) || !fonts::find_catalog_font(family) || fonts::has_family(family))
+			continue;
+		asked.insert(family);
+		fonts::request_family(family);
+	}
+}
+
 void source_update(void *data, obs_data_t *settings)
 {
 	auto *ctx = static_cast<MdfxSource *>(data);
 	Composition next = composition_from_settings(settings);
+	request_missing_fonts(next);
 
 	std::vector<LayerRenderRequest> jobs_to_submit;
 	std::vector<std::string> layers_to_cancel;
 
 	{
 		std::lock_guard<std::mutex> lock(ctx->state_mutex);
+
+		// New fonts were registered since the last render: every layer has to be drawn again,
+		// because its font name did not change but the font behind it did.
+		const uint64_t epoch = fonts::font_epoch();
+		if (epoch != ctx->font_epoch) {
+			ctx->font_epoch = epoch;
+			ctx->render_keys.clear();
+		}
 
 		std::unordered_set<std::string> alive_ids;
 		alive_ids.reserve(next.layers.size());
@@ -513,9 +539,42 @@ obs_properties_t *source_get_properties(void *)
 	return props;
 }
 
+// Re-renders every layer when FontManager registered new font files (checked once per frame).
+void rerender_if_fonts_changed(MdfxSource *ctx)
+{
+	const uint64_t epoch = fonts::font_epoch();
+	std::vector<LayerRenderRequest> jobs;
+	{
+		std::lock_guard<std::mutex> lock(ctx->state_mutex);
+		if (epoch == ctx->font_epoch)
+			return;
+		ctx->font_epoch = epoch;
+		for (const auto &l : ctx->comp.layers) {
+			auto it = ctx->render_keys.find(l.id);
+			if (it == ctx->render_keys.end())
+				continue;
+			LayerRenderKey &key = it->second;
+			key.generation = ctx->next_generation++;
+
+			LayerRenderRequest req;
+			req.layer_id = l.id;
+			req.generation = key.generation;
+			req.width = key.width;
+			req.height = key.height;
+			req.markdown = key.markdown;
+			req.style = key.style;
+			jobs.push_back(std::move(req));
+		}
+	}
+	for (auto &job : jobs)
+		ctx->worker.submit(std::move(job));
+}
+
 void source_video_tick(void *data, float seconds)
 {
 	auto *ctx = static_cast<MdfxSource *>(data);
+	rerender_if_fonts_changed(ctx);
+
 	for (auto &[_, gl] : ctx->gpu_layers) {
 		for (auto &h : gl.headings) {
 			if (h.fx.speed > 0.0f) {

@@ -18,6 +18,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "d2d-container.hpp"
 
+#include "fonts/font-registry.hpp"
+
 #include <obs-module.h>
 #include <plugin-support.h>
 
@@ -32,7 +34,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <windows.h>
 #include <d2d1.h>
-#include <dwrite.h>
+#include <dwrite_3.h>
 #include <wincodec.h>
 #include <wrl/client.h>
 
@@ -155,8 +157,51 @@ struct D2DFactories {
 	ComPtr<IWICImagingFactory> wic;
 	ComPtr<ID2D1Factory> d2d;
 	ComPtr<IDWriteFactory> dwrite;
-	ComPtr<IDWriteFontCollection> sys_fonts;
+	ComPtr<IDWriteFactory5> dwrite5; // null before Windows 10 1703: only system fonts then
+	// System fonts plus the downloaded Google Fonts (see fonts/font-registry.hpp)
+	ComPtr<IDWriteFontCollection> font_collection;
+	uint64_t font_epoch = UINT64_MAX;
 };
+
+// Rebuilds the collection as "system font set + every cached .ttf" without installing anything.
+void rebuild_font_collection(D2DFactories &f, uint64_t epoch)
+{
+	f.font_epoch = epoch;
+	const std::vector<std::string> files = fonts::font_files();
+
+	if (f.dwrite5 && !files.empty()) {
+		ComPtr<IDWriteFontSetBuilder1> builder;
+		ComPtr<IDWriteFontSet> system_set;
+		if (SUCCEEDED(f.dwrite5->CreateFontSetBuilder(&builder)) &&
+		    SUCCEEDED(f.dwrite5->GetSystemFontSet(&system_set)) &&
+		    SUCCEEDED(builder->AddFontSet(system_set.Get()))) {
+			int added = 0;
+			for (const auto &path : files) {
+				ComPtr<IDWriteFontFile> file;
+				const std::wstring wpath = utf8_to_wide(path.c_str());
+				if (SUCCEEDED(f.dwrite5->CreateFontFileReference(wpath.c_str(), nullptr, &file)) &&
+				    SUCCEEDED(builder->AddFontFile(file.Get())))
+					++added;
+				else
+					obs_log(LOG_WARNING, "DirectWrite could not load font file %s", path.c_str());
+			}
+
+			ComPtr<IDWriteFontSet> merged;
+			ComPtr<IDWriteFontCollection1> collection;
+			if (SUCCEEDED(builder->CreateFontSet(&merged)) &&
+			    SUCCEEDED(f.dwrite5->CreateFontCollectionFromFontSet(merged.Get(), &collection))) {
+				f.font_collection = collection;
+				obs_log(LOG_DEBUG, "DirectWrite font collection rebuilt with %d downloaded files", added);
+				return;
+			}
+		}
+		obs_log(LOG_WARNING, "DirectWrite font set build failed; using system fonts only");
+	}
+
+	f.font_collection.Reset();
+	if (FAILED(f.dwrite->GetSystemFontCollection(&f.font_collection)))
+		obs_log(LOG_WARNING, "GetSystemFontCollection failed");
+}
 
 void set_visibility_recursive(const litehtml::element::ptr &el, litehtml::visibility vis)
 {
@@ -206,13 +251,13 @@ public:
 		const DWRITE_FONT_STYLE dw_style =
 			(italic == litehtml::font_style_italic) ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
 
-		const std::wstring family = resolve_font_family(factories_.sys_fonts.Get(), faceName);
+		const std::wstring family = resolve_font_family(factories_.font_collection.Get(), faceName);
 
 		auto *font = new D2DFont();
 		font->size = font_px;
 		font->decoration = decoration;
 
-		HRESULT hr = factories_.dwrite->CreateTextFormat(family.c_str(), factories_.sys_fonts.Get(), dw_weight,
+		HRESULT hr = factories_.dwrite->CreateTextFormat(family.c_str(), factories_.font_collection.Get(), dw_weight,
 								 dw_style, DWRITE_FONT_STRETCH_NORMAL, font_px, L"",
 								 &font->format);
 		if (FAILED(hr)) {
@@ -229,12 +274,12 @@ public:
 		int height = static_cast<int>(std::lround(font_px * 1.20f));
 		int x_height = static_cast<int>(std::lround(font_px * 0.50f));
 
-		if (factories_.sys_fonts) {
+		if (factories_.font_collection) {
 			UINT32 idx = 0;
 			BOOL exists = FALSE;
-			if (SUCCEEDED(factories_.sys_fonts->FindFamilyName(family.c_str(), &idx, &exists)) && exists) {
+			if (SUCCEEDED(factories_.font_collection->FindFamilyName(family.c_str(), &idx, &exists)) && exists) {
 				ComPtr<IDWriteFontFamily> dw_family;
-				if (SUCCEEDED(factories_.sys_fonts->GetFontFamily(idx, &dw_family))) {
+				if (SUCCEEDED(factories_.font_collection->GetFontFamily(idx, &dw_family))) {
 					ComPtr<IDWriteFont> dw_font;
 					if (SUCCEEDED(dw_family->GetFirstMatchingFont(
 						    dw_weight, DWRITE_FONT_STRETCH_NORMAL, dw_style, &dw_font))) {
@@ -686,10 +731,8 @@ bool HtmlRasterizer::initialize()
 		return false;
 	}
 
-	hr = impl_->factories.dwrite->GetSystemFontCollection(&impl_->factories.sys_fonts);
-	if (FAILED(hr)) {
-		obs_log(LOG_WARNING, "GetSystemFontCollection failed (0x%08lX)", static_cast<unsigned long>(hr));
-	}
+	impl_->factories.dwrite.As(&impl_->factories.dwrite5);
+	rebuild_font_collection(impl_->factories, fonts::font_epoch());
 
 	impl_->ready = true;
 	return true;
@@ -700,7 +743,8 @@ void HtmlRasterizer::shutdown()
 	if (!impl_)
 		return;
 
-	impl_->factories.sys_fonts.Reset();
+	impl_->factories.font_collection.Reset();
+	impl_->factories.dwrite5.Reset();
 	impl_->factories.dwrite.Reset();
 	impl_->factories.d2d.Reset();
 	impl_->factories.wic.Reset();
@@ -717,6 +761,10 @@ bool HtmlRasterizer::render_layered(const MarkdownDocument &md_doc, uint32_t wid
 {
 	if (!impl_->ready || width == 0 || height == 0)
 		return false;
+
+	const uint64_t epoch = fonts::font_epoch();
+	if (epoch != impl_->factories.font_epoch)
+		rebuild_font_collection(impl_->factories, epoch);
 
 	D2DDocumentContainer container(impl_->factories, width, height);
 	auto doc = litehtml::document::createFromString(md_doc.html.c_str(), &container);

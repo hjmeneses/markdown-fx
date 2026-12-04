@@ -27,7 +27,7 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE md4c-html litehtml)
 target_include_directories(${CMAKE_PROJECT_NAME} SYSTEM PRIVATE ${MDFX_THIRDPARTY_INCLUDE_DIRS})
 
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE d2d1 dwrite windowscodecs ole32)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE d2d1 dwrite windowscodecs ole32 winhttp)
 endif()
 
 if(ENABLE_FRONTEND_API)
@@ -67,6 +67,16 @@ target_sources(
     src/dock/obs-preview.cpp
     src/dock/canvas-view.hpp
     src/dock/canvas-view.cpp
+    src/dock/widgets/font-picker.hpp
+    src/dock/widgets/font-picker.cpp
+    src/fonts/font-catalog.hpp
+    src/fonts/font-catalog.cpp
+    src/fonts/font-registry.hpp
+    src/fonts/font-registry.cpp
+    src/fonts/font-manager.hpp
+    src/fonts/font-manager.cpp
+    src/fonts/http-get.hpp
+    src/fonts/http-get.cpp
     src/model/fx-config.hpp
     src/model/fx-config.cpp
     src/model/composition.hpp
