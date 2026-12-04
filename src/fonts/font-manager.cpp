@@ -54,7 +54,7 @@ QString file_name_for(const QString &family, int weight, bool italic)
 
 QString family_from_file_name(const QString &base_name)
 {
-	const int dash = base_name.lastIndexOf('-');
+	const qsizetype dash = base_name.lastIndexOf('-');
 	return dash > 0 ? base_name.left(dash) : QString();
 }
 
