@@ -231,7 +231,7 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	painter->setClipRect(box);
 	if (!layer_.placeholder.empty() && is_blank(layer_.markdown)) {
 		// PowerPoint-style prompt in the layer's own font; only the dock shows it.
-		QFont f(QString::fromStdString(layer_.style.font_family));
+		QFont f(QString::fromStdString(fonts::family_alias(layer_.style.font_family)));
 		f.setPixelSize(std::max(1, layer_.style.font_size));
 		f.setWeight(static_cast<QFont::Weight>(std::clamp(layer_.style.font_weight, 100, 900)));
 		f.setItalic(layer_.style.italic);
