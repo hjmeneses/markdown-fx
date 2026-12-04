@@ -8,6 +8,8 @@ set(_mdfx_saved_werror "${CMAKE_COMPILE_WARNING_AS_ERROR}")
 set(CMAKE_COMPILE_WARNING_AS_ERROR OFF)
 
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+# Static libraries linked into the plugin's shared module need position-independent code (Linux)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 set(BUILD_TESTING OFF CACHE BOOL "" FORCE)
 set(BUILD_MD2HTML_EXECUTABLE OFF CACHE BOOL "" FORCE)
 set(LITEHTML_BUILD_TESTING OFF CACHE BOOL "" FORCE)
