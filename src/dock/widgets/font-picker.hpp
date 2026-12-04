@@ -64,7 +64,7 @@ signals:
 
 private:
 	enum Filter {
-		All = -1,
+		All = 99, // not -1: QButtonGroup::addButton(b, -1) auto-assigns an id
 		System = 100,
 	};
 
