@@ -155,8 +155,7 @@ struct LayerRenderKey {
 
 void upload_bgra_texture(gs_texture_t *&tex, uint32_t &tex_w, uint32_t &tex_h, const RenderedBitmap &bmp)
 {
-	if (bmp.width == 0 || bmp.height == 0 ||
-	    bmp.bgra.size() != static_cast<size_t>(bmp.width) * bmp.height * 4u)
+	if (bmp.width == 0 || bmp.height == 0 || bmp.bgra.size() != static_cast<size_t>(bmp.width) * bmp.height * 4u)
 		return;
 
 	if (!tex || tex_w != bmp.width || tex_h != bmp.height) {
@@ -210,7 +209,9 @@ void load_fx_effect(MdfxSource *ctx)
 	if (err)
 		bfree(err);
 
-	auto param = [&](const char *name) { return gs_effect_get_param_by_name(ctx->fx_effect, name); };
+	auto param = [&](const char *name) {
+		return gs_effect_get_param_by_name(ctx->fx_effect, name);
+	};
 	ctx->fx_params.image = param("image");
 	ctx->fx_params.glow_blur = param("glow_blur");
 	ctx->fx_params.tex_size = param("tex_size");
@@ -251,8 +252,8 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 	gs_effect_set_vec4(p.content_bounds, &bounds);
 
 	vec4 ink;
-	vec4_set(&ink, static_cast<float>(h.ink_x) / tw, static_cast<float>(h.ink_y) / th, static_cast<float>(h.ink_w) / tw,
-		 static_cast<float>(h.ink_h) / th);
+	vec4_set(&ink, static_cast<float>(h.ink_x) / tw, static_cast<float>(h.ink_y) / th,
+		 static_cast<float>(h.ink_w) / tw, static_cast<float>(h.ink_h) / th);
 	gs_effect_set_vec4(p.ink_bounds, &ink);
 	vec4 ink_col;
 	vec4_set(&ink_col, h.ink_r / 255.0f, h.ink_g / 255.0f, h.ink_b / 255.0f, 1.0f);
@@ -275,9 +276,10 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 	gs_effect_set_float(p.shadow_amount, fx.has_lift ? fx.shadow : 0.0f);
 	gs_effect_set_float(p.backdrop_mode, static_cast<float>(static_cast<int>(fx.backdrop)));
 	vec4 bg;
-	vec4_set(&bg, ((fx.bg >> 24) & 0xFFu) / 255.0f, ((fx.bg >> 16) & 0xFFu) / 255.0f, ((fx.bg >> 8) & 0xFFu) / 255.0f,
-		 (fx.bg & 0xFFu) / 255.0f);
-	gs_effect_set_vec4(p.bg_color, &bg);	gs_effect_set_float(p.layer_opacity, opacity);
+	vec4_set(&bg, ((fx.bg >> 24) & 0xFFu) / 255.0f, ((fx.bg >> 16) & 0xFFu) / 255.0f,
+		 ((fx.bg >> 8) & 0xFFu) / 255.0f, (fx.bg & 0xFFu) / 255.0f);
+	gs_effect_set_vec4(p.bg_color, &bg);
+	gs_effect_set_float(p.layer_opacity, opacity);
 }
 
 void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
@@ -477,9 +479,9 @@ void source_update(void *data, obs_data_t *settings)
 				std::clamp(std::lround(l.rect.height), 16l, static_cast<long>(kMaxCanvasSize)));
 
 			auto it = ctx->render_keys.find(l.id);
-			const bool needs_render =
-				(it == ctx->render_keys.end()) || it->second.width != rw || it->second.height != rh ||
-				it->second.markdown != l.markdown || it->second.style != l.style;
+			const bool needs_render = (it == ctx->render_keys.end()) || it->second.width != rw ||
+						  it->second.height != rh || it->second.markdown != l.markdown ||
+						  it->second.style != l.style;
 
 			if (needs_render) {
 				const uint64_t gen = ctx->next_generation++;
@@ -571,9 +573,9 @@ void source_get_defaults(obs_data_t *settings)
 {
 	obs_data_set_default_int(settings, "width", kDefaultWidth);
 	obs_data_set_default_int(settings, "height", kDefaultHeight);
-	obs_data_set_default_string(settings, "mdfx_composition",
-				    serialize_composition_json(default_composition(kDefaultWidth, kDefaultHeight))
-					    .c_str());
+	obs_data_set_default_string(
+		settings, "mdfx_composition",
+		serialize_composition_json(default_composition(kDefaultWidth, kDefaultHeight)).c_str());
 }
 
 obs_properties_t *source_get_properties(void *)

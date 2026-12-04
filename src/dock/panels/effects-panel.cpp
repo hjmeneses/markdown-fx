@@ -80,9 +80,10 @@ const char *card_key(Card c)
 	}
 }
 
-constexpr Card kEffectCards[] = {EffectsPanel::Wavy,  EffectsPanel::Glitch, EffectsPanel::Rainbow, EffectsPanel::Aurora,
-				 EffectsPanel::Hollow, EffectsPanel::Pulse, EffectsPanel::Echo,   EffectsPanel::Glow,
-				 EffectsPanel::Neon,  EffectsPanel::Lift,   EffectsPanel::Pill,   EffectsPanel::Glass};
+constexpr Card kEffectCards[] = {EffectsPanel::Wavy,   EffectsPanel::Glitch, EffectsPanel::Rainbow,
+				 EffectsPanel::Aurora, EffectsPanel::Hollow, EffectsPanel::Pulse,
+				 EffectsPanel::Echo,   EffectsPanel::Glow,   EffectsPanel::Neon,
+				 EffectsPanel::Lift,   EffectsPanel::Pill,   EffectsPanel::Glass};
 
 void paint_ag(QPainter &p, const QRectF &area, Card c)
 {
@@ -91,7 +92,7 @@ void paint_ag(QPainter &p, const QRectF &area, Card c)
 	st.font = font_for_family("Segoe UI", 800, false);
 	st.wavy = c == EffectsPanel::Wavy;
 	st.glitch = c == EffectsPanel::Glitch;
-	st.color = c == EffectsPanel::Rainbow ? ColorFx::Rainbow
+	st.color = c == EffectsPanel::Rainbow  ? ColorFx::Rainbow
 		   : c == EffectsPanel::Aurora ? ColorFx::Aurora
 					       : ColorFx::None;
 	st.hollow = c == EffectsPanel::Hollow;
@@ -100,7 +101,7 @@ void paint_ag(QPainter &p, const QRectF &area, Card c)
 	st.glow = c == EffectsPanel::Glow;
 	st.neon = c == EffectsPanel::Neon;
 	st.lift = c == EffectsPanel::Lift;
-	st.backdrop = c == EffectsPanel::Pill ? BackdropFx::Pill
+	st.backdrop = c == EffectsPanel::Pill    ? BackdropFx::Pill
 		      : c == EffectsPanel::Glass ? BackdropFx::Glass
 						 : BackdropFx::None;
 	if (c == EffectsPanel::None)
@@ -173,14 +174,14 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 	focus_title_->setObjectName("mdfxSliderTitle");
 	sl->addWidget(focus_title_);
 
-	amp_ = makeRow(T("Dock.Fx.Amplitude"), 0, 64);    // px
-	freq_ = makeRow(T("Dock.Fx.Frequency"), 0, 40);   // 0.0 .. 4.0
-	speed_ = makeRow(T("Dock.Fx.Speed"), 0, 300);     // 0.00 .. 3.00 cycles/s
-	glow_ = makeRow(T("Dock.Fx.GlowAmt"), 0, 100);    // 0.00 .. 1.00
+	amp_ = makeRow(T("Dock.Fx.Amplitude"), 0, 64);     // px
+	freq_ = makeRow(T("Dock.Fx.Frequency"), 0, 40);    // 0.0 .. 4.0
+	speed_ = makeRow(T("Dock.Fx.Speed"), 0, 300);      // 0.00 .. 3.00 cycles/s
+	glow_ = makeRow(T("Dock.Fx.GlowAmt"), 0, 100);     // 0.00 .. 1.00
 	glitch_ = makeRow(T("Dock.Fx.Intensity"), 0, 100); // 0.00 .. 1.00
-	stroke_ = makeRow(T("Dock.Fx.Stroke"), 1, 24);    // 0.5 .. 12 px
-	echo_ = makeRow(T("Dock.Fx.Distance"), 1, 64);    // px
-	shadow_ = makeRow(T("Dock.Fx.Shadow"), 0, 100);   // 0.00 .. 1.00
+	stroke_ = makeRow(T("Dock.Fx.Stroke"), 1, 24);     // 0.5 .. 12 px
+	echo_ = makeRow(T("Dock.Fx.Distance"), 1, 64);     // px
+	shadow_ = makeRow(T("Dock.Fx.Shadow"), 0, 100);    // 0.00 .. 1.00
 
 	bg_row_ = new QWidget(sliders_box_);
 	auto *bgl = new QHBoxLayout(bg_row_);
@@ -404,7 +405,8 @@ void EffectsPanel::syncCards()
 void EffectsPanel::syncSliders()
 {
 	auto setv = [](SliderRow &r, double v, const QString &text) {
-		r.slider->setValue(std::clamp(static_cast<int>(std::lround(v)), r.slider->minimum(), r.slider->maximum()));
+		r.slider->setValue(
+			std::clamp(static_cast<int>(std::lround(v)), r.slider->minimum(), r.slider->maximum()));
 		r.value->setText(text);
 	};
 	syncing_ = true;

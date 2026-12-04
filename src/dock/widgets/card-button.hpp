@@ -46,8 +46,16 @@ public:
 
 	CardButton(const QString &caption, PaintFn paint, QWidget *parent = nullptr);
 
-	void setAspect(double height_over_width) { aspect_ = height_over_width; updateGeometry(); }
-	void setTint(const QColor &tint) { tint_ = tint; update(); }
+	void setAspect(double height_over_width)
+	{
+		aspect_ = height_over_width;
+		updateGeometry();
+	}
+	void setTint(const QColor &tint)
+	{
+		tint_ = tint;
+		update();
+	}
 
 	QSize sizeHint() const override;
 	QSize minimumSizeHint() const override;

@@ -120,7 +120,8 @@ void ColorSwatch::paintEvent(QPaintEvent *)
 		p.setClipPath(clip);
 		for (int y = 0; y < height(); y += 5)
 			for (int x = 0; x < width(); x += 5)
-				p.fillRect(x, y, 5, 5, ((x + y) / 5) % 2 ? QColor(200, 200, 200) : QColor(255, 255, 255));
+				p.fillRect(x, y, 5, 5,
+					   ((x + y) / 5) % 2 ? QColor(200, 200, 200) : QColor(255, 255, 255));
 		p.restore();
 	}
 	p.setBrush(color_);
@@ -222,8 +223,8 @@ ContextToolbar::ContextToolbar(QWidget *parent) : QFrame(parent)
 			emit sizeEdited(v);
 	});
 	connect(color_, &QToolButton::clicked, this, [this] {
-		const QColor chosen =
-			QColorDialog::getColor(color_->color(), window(), T("Source.Color"), QColorDialog::ShowAlphaChannel);
+		const QColor chosen = QColorDialog::getColor(color_->color(), window(), T("Source.Color"),
+							     QColorDialog::ShowAlphaChannel);
 		if (chosen.isValid() && chosen != color_->color()) {
 			color_->setColor(chosen);
 			emit colorChosen(chosen);

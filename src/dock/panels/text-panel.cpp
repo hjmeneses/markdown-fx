@@ -76,7 +76,8 @@ void paint_template(QPainter &p, const QRectF &area, const TemplatePreview &pv)
 		return;
 	}
 
-	const QRectF title_area(inner.left(), inner.top() + inner.height() * 0.12, inner.width(), inner.height() * 0.46);
+	const QRectF title_area(inner.left(), inner.top() + inner.height() * 0.12, inner.width(),
+				inner.height() * 0.46);
 	paint_styled_text(p, title_area, title);
 
 	StyledText sub;

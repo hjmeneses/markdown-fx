@@ -101,7 +101,9 @@ size_t find_annotation_start(const std::string &body, std::map<std::string, std:
 	if (inner.empty() || inner.find('{') != std::string::npos || inner.find('}') != std::string::npos)
 		return std::string::npos;
 
-	auto is_key_char = [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; };
+	auto is_key_char = [](char c) {
+		return (c >= 'a' && c <= 'z') || c == '_';
+	};
 	size_t i = 0;
 	while (i < inner.size() && is_key_char(inner[i]))
 		++i;
@@ -195,8 +197,8 @@ std::string generate_layer_id(const char *prefix)
 	const uint64_t n = seq.fetch_add(1, std::memory_order_relaxed);
 	const uint32_t rnd = static_cast<uint32_t>(rng() & 0xFFFFu);
 	char buf[64];
-	std::snprintf(buf, sizeof(buf), "%s-%llx-%04x", prefix ? prefix : "layer",
-		      static_cast<unsigned long long>(n), static_cast<unsigned>(rnd));
+	std::snprintf(buf, sizeof(buf), "%s-%llx-%04x", prefix ? prefix : "layer", static_cast<unsigned long long>(n),
+		      static_cast<unsigned>(rnd));
 	return buf;
 }
 
@@ -491,7 +493,8 @@ std::string serialize_composition_json(const Composition &comp)
 			{"kind", "markdown"},
 			{"name", l.name},
 			{"content", {{"mode", "embedded"}, {"markdown", l.markdown}}},
-			{"rect", {{"x", l.rect.x}, {"y", l.rect.y}, {"width", l.rect.width}, {"height", l.rect.height}}},
+			{"rect",
+			 {{"x", l.rect.x}, {"y", l.rect.y}, {"width", l.rect.width}, {"height", l.rect.height}}},
 			{"style",
 			 {
 				 {"font",

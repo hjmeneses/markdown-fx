@@ -199,7 +199,8 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 		p.strokePath(placed, pen);
 	} else if (st.glitch) {
 		// main copy with one displaced slice
-		const QRectF slice(pb.left() - unit, pb.top() + pb.height() * 0.45, pb.width() + 2 * unit, pb.height() * 0.2);
+		const QRectF slice(pb.left() - unit, pb.top() + pb.height() * 0.45, pb.width() + 2 * unit,
+				   pb.height() * 0.2);
 		QPainterPath top, mid;
 		top.addRect(pb.adjusted(-unit, -unit, unit, unit));
 		mid.addRect(slice);
@@ -207,7 +208,8 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 		p.fillPath(shifted(unit * 0.08, 0).intersected(mid), brush);
 	} else {
 		p.fillPath(placed, brush);
-	}	p.restore();
+	}
+	p.restore();
 	return pb;
 }
 

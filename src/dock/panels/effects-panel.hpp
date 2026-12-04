@@ -38,7 +38,22 @@ class EffectsPanel final : public QWidget {
 	Q_OBJECT
 
 public:
-	enum Card { None = 0, Wavy, Glitch, Rainbow, Aurora, Hollow, Pulse, Echo, Glow, Neon, Lift, Pill, Glass, CardCount };
+	enum Card {
+		None = 0,
+		Wavy,
+		Glitch,
+		Rainbow,
+		Aurora,
+		Hollow,
+		Pulse,
+		Echo,
+		Glow,
+		Neon,
+		Lift,
+		Pill,
+		Glass,
+		CardCount
+	};
 
 	explicit EffectsPanel(QWidget *parent = nullptr);
 

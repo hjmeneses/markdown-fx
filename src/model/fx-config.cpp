@@ -37,14 +37,10 @@ struct ParamSpec {
 };
 
 constexpr ParamSpec kParams[] = {
-	{"speed", 0.0f, 10.0f, 0.33f, &FxConfig::speed},
-	{"glow", 0.0f, 1.0f, 0.25f, &FxConfig::glow},
-	{"amplitude", 0.0f, 64.0f, 8.0f, &FxConfig::amplitude},
-	{"frequency", 0.0f, 4.0f, 2.0f, &FxConfig::frequency},
-	{"phase", 0.0f, 1.0f, 0.0f, &FxConfig::phase},
-	{"glitch", 0.0f, 1.0f, 0.5f, &FxConfig::glitch},
-	{"stroke", 0.5f, 12.0f, 2.0f, &FxConfig::stroke},
-	{"echo", 0.0f, 64.0f, 10.0f, &FxConfig::echo},
+	{"speed", 0.0f, 10.0f, 0.33f, &FxConfig::speed},        {"glow", 0.0f, 1.0f, 0.25f, &FxConfig::glow},
+	{"amplitude", 0.0f, 64.0f, 8.0f, &FxConfig::amplitude}, {"frequency", 0.0f, 4.0f, 2.0f, &FxConfig::frequency},
+	{"phase", 0.0f, 1.0f, 0.0f, &FxConfig::phase},          {"glitch", 0.0f, 1.0f, 0.5f, &FxConfig::glitch},
+	{"stroke", 0.5f, 12.0f, 2.0f, &FxConfig::stroke},       {"echo", 0.0f, 64.0f, 10.0f, &FxConfig::echo},
 	{"shadow", 0.0f, 1.0f, 0.5f, &FxConfig::shadow},
 };
 constexpr uint32_t kDefaultBg = 0x000000B3u;
@@ -55,8 +51,8 @@ struct EffectSpec {
 };
 
 constexpr EffectSpec kEffects[] = {
-	{"wavy", 0},  {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},
-	{"echo", 4},  {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},   {"glass", 7},
+	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},
+	{"echo", 4}, {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},   {"glass", 7},
 };
 constexpr int kRankCount = 8;
 
@@ -177,9 +173,11 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 				} else if (has_group[rank]) {
 					res.diags.push_back({"warn", name + ": efecto duplicado en el mismo grupo"});
 				} else if (rank < last_rank) {
-					res.diags.push_back({"warn", name + ": orden no soportado (va antes en la cadena)"});
+					res.diags.push_back(
+						{"warn", name + ": orden no soportado (va antes en la cadena)"});
 				} else if (count >= kMaxFxEffects) {
-					res.diags.push_back({"warn", "Máximo " + std::to_string(kMaxFxEffects) + " efectos"});
+					res.diags.push_back(
+						{"warn", "Máximo " + std::to_string(kMaxFxEffects) + " efectos"});
 					break;
 				} else {
 					has_group[rank] = true;

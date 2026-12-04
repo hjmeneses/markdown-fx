@@ -61,15 +61,15 @@ struct FxConfig {
 	bool has_lift = false;
 	BackdropFx backdrop = BackdropFx::None;
 
-	float speed = 0.33f;     // [0, 10] cycles/s (0 freezes time accumulator)
-	float glow = 0.25f;      // [0, 1] glow and neon strength
-	float amplitude = 8.0f;  // [0, 64] px
-	float frequency = 2.0f;  // [0, 4] waves across heading width
-	float phase = 0.0f;      // [0, 1] turns
-	float glitch = 0.5f;     // [0, 1]
-	float stroke = 2.0f;     // [0.5, 12] px outline width (hollow)
-	float echo = 10.0f;      // [0, 64] px distance between echo copies
-	float shadow = 0.5f;     // [0, 1] lift shadow strength
+	float speed = 0.33f;       // [0, 10] cycles/s (0 freezes time accumulator)
+	float glow = 0.25f;        // [0, 1] glow and neon strength
+	float amplitude = 8.0f;    // [0, 64] px
+	float frequency = 2.0f;    // [0, 4] waves across heading width
+	float phase = 0.0f;        // [0, 1] turns
+	float glitch = 0.5f;       // [0, 1]
+	float stroke = 2.0f;       // [0.5, 12] px outline width (hollow)
+	float echo = 10.0f;        // [0, 64] px distance between echo copies
+	float shadow = 0.5f;       // [0, 1] lift shadow strength
 	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass tint
 
 	bool active() const

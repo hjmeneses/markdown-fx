@@ -124,8 +124,8 @@ std::wstring resolve_font_family(IDWriteFontCollection *collection, const char *
 		size_t pos = 0;
 		while (pos <= list.size()) {
 			size_t comma = list.find(',', pos);
-			std::string item =
-				(comma == std::string::npos) ? list.substr(pos) : list.substr(pos, comma - pos);
+			std::string item = (comma == std::string::npos) ? list.substr(pos)
+									: list.substr(pos, comma - pos);
 			item = trim_quotes_and_space(item);
 			if (!item.empty()) {
 				std::wstring candidate = map_generic_family(item);
@@ -191,7 +191,8 @@ void rebuild_font_collection(D2DFactories &f, uint64_t epoch)
 			if (SUCCEEDED(builder->CreateFontSet(&merged)) &&
 			    SUCCEEDED(f.dwrite5->CreateFontCollectionFromFontSet(merged.Get(), &collection))) {
 				f.font_collection = collection;
-				obs_log(LOG_DEBUG, "DirectWrite font collection rebuilt with %d downloaded files", added);
+				obs_log(LOG_DEBUG, "DirectWrite font collection rebuilt with %d downloaded files",
+					added);
 				return;
 			}
 		}
@@ -248,8 +249,8 @@ public:
 	{
 		const float font_px = static_cast<float>(std::clamp(size, 6, 1024));
 		const auto dw_weight = static_cast<DWRITE_FONT_WEIGHT>(std::clamp(weight, 100, 999));
-		const DWRITE_FONT_STYLE dw_style =
-			(italic == litehtml::font_style_italic) ? DWRITE_FONT_STYLE_ITALIC : DWRITE_FONT_STYLE_NORMAL;
+		const DWRITE_FONT_STYLE dw_style = (italic == litehtml::font_style_italic) ? DWRITE_FONT_STYLE_ITALIC
+											   : DWRITE_FONT_STYLE_NORMAL;
 
 		const std::wstring family = resolve_font_family(factories_.font_collection.Get(), faceName);
 
@@ -257,9 +258,9 @@ public:
 		font->size = font_px;
 		font->decoration = decoration;
 
-		HRESULT hr = factories_.dwrite->CreateTextFormat(family.c_str(), factories_.font_collection.Get(), dw_weight,
-								 dw_style, DWRITE_FONT_STRETCH_NORMAL, font_px, L"",
-								 &font->format);
+		HRESULT hr = factories_.dwrite->CreateTextFormat(family.c_str(), factories_.font_collection.Get(),
+								 dw_weight, dw_style, DWRITE_FONT_STRETCH_NORMAL,
+								 font_px, L"", &font->format);
 		if (FAILED(hr)) {
 			hr = factories_.dwrite->CreateTextFormat(L"Segoe UI", nullptr, dw_weight, dw_style,
 								 DWRITE_FONT_STRETCH_NORMAL, font_px, L"",
@@ -277,7 +278,8 @@ public:
 		if (factories_.font_collection) {
 			UINT32 idx = 0;
 			BOOL exists = FALSE;
-			if (SUCCEEDED(factories_.font_collection->FindFamilyName(family.c_str(), &idx, &exists)) && exists) {
+			if (SUCCEEDED(factories_.font_collection->FindFamilyName(family.c_str(), &idx, &exists)) &&
+			    exists) {
 				ComPtr<IDWriteFontFamily> dw_family;
 				if (SUCCEEDED(factories_.font_collection->GetFontFamily(idx, &dw_family))) {
 					ComPtr<IDWriteFont> dw_font;
@@ -290,8 +292,8 @@ public:
 								font_px / static_cast<float>(m.designUnitsPerEm);
 							ascent = static_cast<int>(std::lround(m.ascent * scale));
 							descent = static_cast<int>(std::lround(m.descent * scale));
-							height = static_cast<int>(
-								std::lround((m.ascent + m.descent + m.lineGap) * scale));
+							height = static_cast<int>(std::lround(
+								(m.ascent + m.descent + m.lineGap) * scale));
 							x_height = static_cast<int>(std::lround(m.xHeight * scale));
 						}
 					}
@@ -314,10 +316,7 @@ public:
 		return reinterpret_cast<litehtml::uint_ptr>(font);
 	}
 
-	void delete_font(litehtml::uint_ptr hFont) override
-	{
-		delete reinterpret_cast<D2DFont *>(hFont);
-	}
+	void delete_font(litehtml::uint_ptr hFont) override { delete reinterpret_cast<D2DFont *>(hFont); }
 
 	int text_width(const char *text, litehtml::uint_ptr hFont) override
 	{
@@ -409,18 +408,16 @@ public:
 		case litehtml::list_style_type_disc: {
 			const float rx = std::max(2.0f, (r.right - r.left) * 0.5f);
 			const float ry = std::max(2.0f, (r.bottom - r.top) * 0.5f);
-			const D2D1_ELLIPSE e = D2D1::Ellipse(D2D1::Point2F((r.left + r.right) * 0.5f,
-									   (r.top + r.bottom) * 0.5f),
-							     rx, ry);
+			const D2D1_ELLIPSE e = D2D1::Ellipse(
+				D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f), rx, ry);
 			rt->FillEllipse(e, brush.Get());
 			break;
 		}
 		case litehtml::list_style_type_circle: {
 			const float rx = std::max(2.0f, (r.right - r.left) * 0.5f);
 			const float ry = std::max(2.0f, (r.bottom - r.top) * 0.5f);
-			const D2D1_ELLIPSE e = D2D1::Ellipse(D2D1::Point2F((r.left + r.right) * 0.5f,
-									   (r.top + r.bottom) * 0.5f),
-							     rx, ry);
+			const D2D1_ELLIPSE e = D2D1::Ellipse(
+				D2D1::Point2F((r.left + r.right) * 0.5f, (r.top + r.bottom) * 0.5f), rx, ry);
 			rt->DrawEllipse(e, brush.Get(), 1.5f);
 			break;
 		}
@@ -465,17 +462,17 @@ public:
 		if (FAILED(rt->CreateSolidColorBrush(to_d2d_color(base.color), &brush)) || !brush)
 			return;
 
-		const D2D1_RECT_F rect =
-			D2D1::RectF(static_cast<float>(base.border_box.left()), static_cast<float>(base.border_box.top()),
-				    static_cast<float>(base.border_box.right()),
-				    static_cast<float>(base.border_box.bottom()));
+		const D2D1_RECT_F rect = D2D1::RectF(static_cast<float>(base.border_box.left()),
+						     static_cast<float>(base.border_box.top()),
+						     static_cast<float>(base.border_box.right()),
+						     static_cast<float>(base.border_box.bottom()));
 
-		const float rx = static_cast<float>(std::max(
-			{base.border_radius.top_left_x, base.border_radius.top_right_x,
-			 base.border_radius.bottom_left_x, base.border_radius.bottom_right_x}));
-		const float ry = static_cast<float>(std::max(
-			{base.border_radius.top_left_y, base.border_radius.top_right_y,
-			 base.border_radius.bottom_left_y, base.border_radius.bottom_right_y}));
+		const float rx = static_cast<float>(
+			std::max({base.border_radius.top_left_x, base.border_radius.top_right_x,
+				  base.border_radius.bottom_left_x, base.border_radius.bottom_right_x}));
+		const float ry = static_cast<float>(
+			std::max({base.border_radius.top_left_y, base.border_radius.top_right_y,
+				  base.border_radius.bottom_left_y, base.border_radius.bottom_right_y}));
 
 		if (rx > 0.0f || ry > 0.0f) {
 			rt->FillRoundedRectangle(D2D1::RoundedRect(rect, rx, ry), brush.Get());
@@ -549,9 +546,8 @@ public:
 	{
 		if (!active_rt_)
 			return;
-		const D2D1_RECT_F rect =
-			D2D1::RectF(static_cast<float>(pos.left()), static_cast<float>(pos.top()),
-				    static_cast<float>(pos.right()), static_cast<float>(pos.bottom()));
+		const D2D1_RECT_F rect = D2D1::RectF(static_cast<float>(pos.left()), static_cast<float>(pos.top()),
+						     static_cast<float>(pos.right()), static_cast<float>(pos.bottom()));
 		active_rt_->PushAxisAlignedClip(rect, D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
 		++clip_depth_;
 	}
@@ -785,7 +781,9 @@ static void measure_ink(HeadingSurface &surf)
 	surf.ink_y = y0;
 	surf.ink_w = x1 - x0 + 1;
 	surf.ink_h = y1 - y0 + 1;
-	auto chan = [&](double v) { return static_cast<uint8_t>(std::clamp(v / sa * 255.0, 0.0, 255.0)); };
+	auto chan = [&](double v) {
+		return static_cast<uint8_t>(std::clamp(v / sa * 255.0, 0.0, 255.0));
+	};
 	surf.ink_r = chan(sr);
 	surf.ink_g = chan(sg);
 	surf.ink_b = chan(sb);
@@ -842,10 +840,8 @@ bool HtmlRasterizer::render_layered(const MarkdownDocument &md_doc, uint32_t wid
 		isolate_element(doc->root(), fh.el);
 
 		const int pad = compute_fx_padding(fh.ann->fx, fh.pos.width, fh.pos.height);
-		const uint32_t bmp_w =
-			static_cast<uint32_t>(std::clamp(fh.pos.width + pad * 2, 1, 8192));
-		const uint32_t bmp_h =
-			static_cast<uint32_t>(std::clamp(fh.pos.height + pad * 2, 1, 8192));
+		const uint32_t bmp_w = static_cast<uint32_t>(std::clamp(fh.pos.width + pad * 2, 1, 8192));
+		const uint32_t bmp_h = static_cast<uint32_t>(std::clamp(fh.pos.height + pad * 2, 1, 8192));
 
 		HeadingSurface surf;
 		surf.fx_id = fh.ann->fx_id;
@@ -877,7 +873,10 @@ struct HtmlRasterizer::Impl {};
 
 HtmlRasterizer::HtmlRasterizer() : impl_(std::make_unique<Impl>()) {}
 HtmlRasterizer::~HtmlRasterizer() = default;
-bool HtmlRasterizer::initialize() { return false; }
+bool HtmlRasterizer::initialize()
+{
+	return false;
+}
 void HtmlRasterizer::shutdown() {}
 bool HtmlRasterizer::render_layered(const MarkdownDocument &, uint32_t, uint32_t, LayeredRenderOutput &)
 {

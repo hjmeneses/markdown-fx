@@ -100,7 +100,9 @@ bool parse_heading_annotation(const std::string &text, std::string &clean_text,
 		return false;
 
 	size_t i = 0;
-	auto is_key_char = [](char c) { return (c >= 'a' && c <= 'z') || c == '_'; };
+	auto is_key_char = [](char c) {
+		return (c >= 'a' && c <= 'z') || c == '_';
+	};
 	while (i < body.size() && is_key_char(body[i]))
 		++i;
 	if (i == 0)

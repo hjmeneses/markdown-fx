@@ -288,7 +288,8 @@ QWidget *MdfxDock::buildLayersPage(QWidget *parent)
 	btn_layer_lock_ = iconButton(T("Dock.LayerLockShort"), T("Dock.LayerLock"), page);
 	btn_layer_dup_ = iconButton("⧉", T("Dock.LayerDuplicate"), page);
 	btn_layer_del_ = iconButton("✕", T("Dock.LayerDelete"), page);
-	for (auto *b : {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
+	for (auto *b :
+	     {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
 		btns->addWidget(b);
 	btns->addStretch(1);
 	ll->addLayout(btns);
@@ -389,7 +390,8 @@ void MdfxDock::connectSignals()
 	connect(btn_gpu_preview_, &QToolButton::toggled, this, [this](bool on) {
 		gpu_preview_->setVisible(on);
 		if (on) {
-			OBSSourceAutoRelease src = active_source_ ? obs_weak_source_get_source(active_source_) : nullptr;
+			OBSSourceAutoRelease src = active_source_ ? obs_weak_source_get_source(active_source_)
+								  : nullptr;
 			gpu_preview_->setSource(src);
 		}
 	});
@@ -420,7 +422,8 @@ void MdfxDock::connectSignals()
 			       [&](mdfx::Layer &l) { l.style.font_family = family.toStdString(); });
 	});
 	connect(context_bar_, &ContextToolbar::sizeEdited, this, [this](int px) {
-		mutateSelected(T("Dock.FontSize"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.style.font_size = px; });
+		mutateSelected(T("Dock.FontSize"), mdfx::UndoMergeStyle,
+			       [&](mdfx::Layer &l) { l.style.font_size = px; });
 	});
 	connect(context_bar_, &ContextToolbar::colorChosen, this, [this](const QColor &c) {
 		mutateSelected(T("Source.Color"), mdfx::UndoNoMerge, [&](mdfx::Layer &l) {
@@ -439,9 +442,8 @@ void MdfxDock::connectSignals()
 		mutateSelected(T("Source.Align"), mdfx::UndoNoMerge,
 			       [&](mdfx::Layer &l) { l.style.align = align.toStdString(); });
 	});
-	connect(context_bar_, &ContextToolbar::effectsClicked, this, [this] {
-		showSideTab(side_stack_->currentIndex() == TabEffects ? TabText : TabEffects);
-	});
+	connect(context_bar_, &ContextToolbar::effectsClicked, this,
+		[this] { showSideTab(side_stack_->currentIndex() == TabEffects ? TabText : TabEffects); });
 	connect(context_bar_, &ContextToolbar::markdownClicked, this, &MdfxDock::openMarkdownEditor);
 	connect(context_bar_, &ContextToolbar::geometryEdited, this, [this](double x, double y, double w, double h) {
 		mutateSelected(T("Dock.Section.Geometry"), mdfx::UndoMergeGeometry,
@@ -452,19 +454,22 @@ void MdfxDock::connectSignals()
 			       [&](mdfx::Layer &l) { l.opacity = static_cast<double>(pct) / 100.0; });
 	});
 	connect(context_bar_, &ContextToolbar::lineHeightEdited, this, [this](double v) {
-		mutateSelected(T("Source.LineHeight"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.style.line_height = v; });
+		mutateSelected(T("Source.LineHeight"), mdfx::UndoMergeStyle,
+			       [&](mdfx::Layer &l) { l.style.line_height = v; });
 	});
 
 	// Markdown editor
 	connect(md_editor_, &mdfx::MarkdownEditor::markdownEdited, this, [this](const QString &id, const QString &md) {
 		if (id.toStdString() != selected_id_)
 			return;
-		mutateSelected("Markdown", mdfx::UndoMergeMarkdown, [&](mdfx::Layer &l) { l.markdown = md.toStdString(); });
+		mutateSelected("Markdown", mdfx::UndoMergeMarkdown,
+			       [&](mdfx::Layer &l) { l.markdown = md.toStdString(); });
 	});
 	connect(md_editor_, &mdfx::MarkdownEditor::nameEdited, this, [this](const QString &id, const QString &name) {
 		if (id.toStdString() != selected_id_)
 			return;
-		mutateSelected(T("Dock.LayerName"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.name = name.toStdString(); });
+		mutateSelected(T("Dock.LayerName"), mdfx::UndoMergeStyle,
+			       [&](mdfx::Layer &l) { l.name = name.toStdString(); });
 	});
 
 	// Canvas interactions
@@ -1033,7 +1038,8 @@ void MdfxDock::syncSelectionUi()
 	const auto *l = selectedLayer();
 	context_bar_->setVisible(l != nullptr);
 	empty_hint_->setVisible(l == nullptr);
-	for (auto *b : {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
+	for (auto *b :
+	     {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
 		b->setEnabled(l != nullptr);
 
 	if (!l) {

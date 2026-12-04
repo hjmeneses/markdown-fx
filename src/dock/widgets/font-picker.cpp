@@ -163,9 +163,7 @@ void FontPicker::openPopup()
 
 /* ----------------------------------------------------------- FontPickerPopup */
 
-FontPickerPopup::FontPickerPopup(const QString &current, QWidget *parent)
-	: QFrame(parent, Qt::Popup),
-	  current_(current)
+FontPickerPopup::FontPickerPopup(const QString &current, QWidget *parent) : QFrame(parent, Qt::Popup), current_(current)
 {
 	setObjectName("mdfxFontPopup");
 	setAttribute(Qt::WA_DeleteOnClose);
