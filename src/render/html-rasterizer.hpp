@@ -60,8 +60,9 @@ struct LayeredRenderOutput {
 	std::vector<HeadingSurface> headings;
 };
 
-// Offscreen HTML/CSS -> premultiplied BGRA renderer using litehtml + Direct2D/DirectWrite/WIC.
-// Must be created, used, and destroyed on the same COM-initialized worker thread.
+// Offscreen HTML/CSS -> premultiplied BGRA renderer built on litehtml. Two backends, chosen at build time
+// (MDFX_RENDERER): Direct2D/DirectWrite (d2d-container.cpp, Windows) and QPainter (qt-container.cpp, any OS).
+// Must be created, used, and destroyed on the same worker thread.
 class HtmlRasterizer {
 public:
 	HtmlRasterizer();

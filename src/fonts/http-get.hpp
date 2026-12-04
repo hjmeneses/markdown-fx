@@ -23,7 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 namespace mdfx::fonts {
 
 // Blocking HTTPS GET (call it from a worker thread). Windows: WinHTTP, so it does not depend on
-// Qt's TLS plugins, which fail to initialize inside OBS. Elsewhere it reports "not supported".
+// Qt's TLS plugins, which fail to initialize inside OBS; macOS / Linux: libcurl.
 bool http_get(const std::string &url, const std::string &user_agent, std::string &body, std::string &error);
 
 } // namespace mdfx::fonts

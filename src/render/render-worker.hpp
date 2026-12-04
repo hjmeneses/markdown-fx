@@ -18,7 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
-#include "d2d-container.hpp"
+#include "html-rasterizer.hpp"
 #include "layer-style.hpp"
 #include "markdown-html.hpp"
 

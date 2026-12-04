@@ -26,8 +26,35 @@ target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE nlohmann_json::nlohmann_json
 target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE md4c-html litehtml)
 target_include_directories(${CMAKE_PROJECT_NAME} SYSTEM PRIVATE ${MDFX_THIRDPARTY_INCLUDE_DIRS})
 
+# HTML rasterizer backend: d2d = Direct2D/DirectWrite (Windows only), qt = QPainter (any OS, needs ENABLE_QT)
 if(OS_WINDOWS)
-  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE d2d1 dwrite windowscodecs ole32 winhttp)
+  set(_mdfx_default_renderer d2d)
+else()
+  set(_mdfx_default_renderer qt)
+endif()
+set(MDFX_RENDERER "${_mdfx_default_renderer}" CACHE STRING "HTML rasterizer backend: d2d (Windows) or qt")
+set_property(CACHE MDFX_RENDERER PROPERTY STRINGS d2d qt)
+if(MDFX_RENDERER STREQUAL "d2d" AND NOT OS_WINDOWS)
+  message(FATAL_ERROR "MDFX_RENDERER=d2d is only available on Windows")
+endif()
+if(MDFX_RENDERER STREQUAL "qt" AND NOT ENABLE_QT)
+  message(FATAL_ERROR "MDFX_RENDERER=qt needs ENABLE_QT")
+endif()
+message(STATUS "markdown-fx renderer: ${MDFX_RENDERER}")
+
+if(MDFX_RENDERER STREQUAL "d2d")
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/render/d2d-container.cpp)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE d2d1 dwrite windowscodecs ole32)
+else()
+  target_sources(${CMAKE_PROJECT_NAME} PRIVATE src/render/qt-container.cpp)
+endif()
+
+# Google Fonts downloads: WinHTTP on Windows, libcurl elsewhere
+if(OS_WINDOWS)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE winhttp)
+else()
+  find_package(CURL REQUIRED)
+  target_link_libraries(${CMAKE_PROJECT_NAME} PRIVATE CURL::libcurl)
 endif()
 
 if(ENABLE_FRONTEND_API)
@@ -101,8 +128,9 @@ target_sources(
     src/render/layer-style.hpp
     src/render/markdown-html.hpp
     src/render/markdown-html.cpp
-    src/render/d2d-container.hpp
-    src/render/d2d-container.cpp
+    src/render/html-rasterizer.hpp
+    src/render/layered-render.hpp
+    src/render/layered-render.cpp
     src/render/render-worker.hpp
     src/render/render-worker.cpp
 )

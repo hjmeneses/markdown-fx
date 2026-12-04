@@ -150,13 +150,69 @@ bool http_get(const std::string &url, const std::string &user_agent, std::string
 
 #else
 
-namespace mdfx::fonts {
+// macOS / Linux: libcurl (OBS itself links it; system TLS, no Qt network plugins involved).
+#include <curl/curl.h>
 
-bool http_get(const std::string &, const std::string &, std::string &body, std::string &error)
+#include <mutex>
+
+namespace mdfx::fonts {
+namespace {
+
+constexpr size_t kMaxBody = 16 * 1024 * 1024; // a font file is well under this
+constexpr long kTimeoutS = 15;
+
+size_t on_data(char *ptr, size_t size, size_t nmemb, void *userdata)
+{
+	auto *body = static_cast<std::string *>(userdata);
+	const size_t n = size * nmemb;
+	if (body->size() + n > kMaxBody)
+		return 0; // aborts the transfer (CURLE_WRITE_ERROR)
+	body->append(ptr, n);
+	return n;
+}
+
+} // namespace
+
+bool http_get(const std::string &url, const std::string &user_agent, std::string &body, std::string &error)
 {
 	body.clear();
-	error = "font downloads are only supported on Windows";
-	return false;
+	if (url.rfind("https://", 0) != 0) {
+		error = "invalid https URL";
+		return false;
+	}
+
+	static std::once_flag init_once;
+	std::call_once(init_once, [] { curl_global_init(CURL_GLOBAL_DEFAULT); });
+
+	CURL *curl = curl_easy_init();
+	if (!curl) {
+		error = "curl_easy_init failed";
+		return false;
+	}
+	curl_easy_setopt(curl, CURLOPT_URL, url.c_str());
+	curl_easy_setopt(curl, CURLOPT_USERAGENT, user_agent.c_str());
+	curl_easy_setopt(curl, CURLOPT_FOLLOWLOCATION, 1L);
+	curl_easy_setopt(curl, CURLOPT_PROTOCOLS_STR, "https");
+	curl_easy_setopt(curl, CURLOPT_REDIR_PROTOCOLS_STR, "https");
+	curl_easy_setopt(curl, CURLOPT_TIMEOUT, kTimeoutS);
+	curl_easy_setopt(curl, CURLOPT_NOSIGNAL, 1L); // called from worker threads
+	curl_easy_setopt(curl, CURLOPT_WRITEFUNCTION, on_data);
+	curl_easy_setopt(curl, CURLOPT_WRITEDATA, &body);
+
+	const CURLcode rc = curl_easy_perform(curl);
+	long status = 0;
+	curl_easy_getinfo(curl, CURLINFO_RESPONSE_CODE, &status);
+	curl_easy_cleanup(curl);
+
+	if (rc != CURLE_OK) {
+		error = rc == CURLE_WRITE_ERROR ? "response too large" : curl_easy_strerror(rc);
+		return false;
+	}
+	if (status != 200) {
+		error = "HTTP " + std::to_string(status);
+		return false;
+	}
+	return true;
 }
 
 } // namespace mdfx::fonts
