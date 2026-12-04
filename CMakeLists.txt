@@ -67,8 +67,23 @@ target_sources(
     src/dock/obs-preview.cpp
     src/dock/canvas-view.hpp
     src/dock/canvas-view.cpp
+    src/dock/markdown-editor.hpp
+    src/dock/markdown-editor.cpp
+    src/dock/panels/effects-panel.hpp
+    src/dock/panels/effects-panel.cpp
+    src/dock/panels/text-panel.hpp
+    src/dock/panels/text-panel.cpp
+    src/dock/resources/mdfx.qrc
+    src/dock/widgets/card-button.hpp
+    src/dock/widgets/card-button.cpp
+    src/dock/widgets/context-toolbar.hpp
+    src/dock/widgets/context-toolbar.cpp
     src/dock/widgets/font-picker.hpp
     src/dock/widgets/font-picker.cpp
+    src/dock/widgets/fx-preview.hpp
+    src/dock/widgets/fx-preview.cpp
+    src/dock/widgets/position-popover.hpp
+    src/dock/widgets/position-popover.cpp
     src/fonts/font-catalog.hpp
     src/fonts/font-catalog.cpp
     src/fonts/font-registry.hpp
@@ -81,6 +96,8 @@ target_sources(
     src/model/fx-config.cpp
     src/model/composition.hpp
     src/model/composition.cpp
+    src/model/templates.hpp
+    src/model/templates.cpp
     src/render/layer-style.hpp
     src/render/markdown-html.hpp
     src/render/markdown-html.cpp

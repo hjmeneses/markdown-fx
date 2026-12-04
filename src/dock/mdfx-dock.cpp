@@ -19,65 +19,88 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "mdfx-dock.hpp"
 
 #include "canvas-view.hpp"
+#include "markdown-editor.hpp"
 #include "obs-preview.hpp"
 #include "undo-commands.hpp"
-#include "widgets/font-picker.hpp"
+#include "panels/effects-panel.hpp"
+#include "panels/text-panel.hpp"
+#include "widgets/card-button.hpp"
+#include "widgets/context-toolbar.hpp"
+#include "fonts/font-catalog.hpp"
+#include "fonts/font-manager.hpp"
+#include "model/templates.hpp"
 
 #include <obs-module.h>
 #include <plugin-support.h>
 
+#include <QApplication>
+#include <QButtonGroup>
 #include <QCheckBox>
-#include <QColorDialog>
 #include <QComboBox>
-#include <QDoubleSpinBox>
-#include <QFrame>
+#include <QFile>
 #include <QGridLayout>
-#include <QGroupBox>
 #include <QHBoxLayout>
 #include <QLabel>
-#include <QLineEdit>
 #include <QListWidget>
-#include <QPlainTextEdit>
+#include <QPainter>
 #include <QPushButton>
-#include <QScrollArea>
+#include <QResizeEvent>
 #include <QShortcut>
-#include <QSignalBlocker>
-#include <QSlider>
-#include <QSpinBox>
 #include <QSplitter>
+#include <QStackedWidget>
 #include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
+#include <set>
 #include <vector>
 
 namespace {
 
 constexpr const char *kSourceId = "mdfx_source";
 constexpr const char *kStructureSignals[] = {"source_create", "source_remove", "source_rename"};
+constexpr int kNarrowWidth = 620; // below this the side panel goes under the canvas
 
 QString T(const char *key)
 {
 	return QString::fromUtf8(obs_module_text(key));
 }
 
-QToolButton *makeFxCard(const QString &label, QWidget *parent)
+QToolButton *iconButton(const QString &text, const QString &tip, QWidget *parent)
 {
 	auto *b = new QToolButton(parent);
-	b->setText(label);
-	b->setCheckable(true);
-	b->setObjectName("mdfxFxCard");
+	b->setText(text);
+	b->setToolTip(tip);
 	b->setCursor(Qt::PointingHandCursor);
-	b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-	b->setMinimumHeight(30);
 	return b;
+}
+
+// Small padlock for locked layers in the list
+QIcon lockIcon()
+{
+	QPixmap pm(32, 32);
+	pm.setDevicePixelRatio(2.0);
+	pm.fill(Qt::transparent);
+	QPainter p(&pm);
+	p.setRenderHint(QPainter::Antialiasing);
+	p.setPen(QPen(mdfx::theme::kMuted, 1.4));
+	p.setBrush(Qt::NoBrush);
+	p.drawArc(QRectF(4.5, 2, 7, 8), 0, 180 * 16);
+	p.drawLine(QPointF(4.5, 6), QPointF(4.5, 8));
+	p.drawLine(QPointF(11.5, 6), QPointF(11.5, 8));
+	p.setBrush(mdfx::theme::kMuted);
+	p.drawRoundedRect(QRectF(3, 7.5, 10, 7), 1.5, 1.5);
+	return QIcon(pm);
 }
 
 } // namespace
 
 MdfxDock::MdfxDock(QWidget *parent) : QWidget(parent)
 {
+	setObjectName("mdfxDock");
+	setAttribute(Qt::WA_StyledBackground);
+
 	undo_stack_ = new QUndoStack(this);
 	undo_stack_->setUndoLimit(100);
 
@@ -117,326 +140,219 @@ MdfxDock::~MdfxDock()
 void MdfxDock::buildUi()
 {
 	auto *root = new QVBoxLayout(this);
-	root->setContentsMargins(6, 6, 6, 6);
-	root->setSpacing(6);
+	root->setContentsMargins(0, 0, 0, 0);
+	root->setSpacing(0);
 
-	// ── Top Toolbar ───────────────────────────────────────────────────────
-	auto *topBar = new QFrame(this);
-	topBar->setObjectName("mdfxToolbar");
-	auto *tb = new QVBoxLayout(topBar);
-	tb->setContentsMargins(6, 6, 6, 6);
-	tb->setSpacing(5);
+	// ── Header: source · undo/redo · live/apply ──────────────────────────
+	auto *header = new QFrame(this);
+	header->setObjectName("mdfxHeader");
+	header_grid_ = new QGridLayout(header);
+	header_grid_->setContentsMargins(8, 6, 8, 6);
+	header_grid_->setHorizontalSpacing(6);
+	header_grid_->setVerticalSpacing(4);
+	header_a_ = new QWidget(header); // source picker
+	header_b_ = new QWidget(header); // undo/redo · preview · live/apply
+	auto *ha = new QHBoxLayout(header_a_);
+	auto *hb = new QHBoxLayout(header_b_);
+	for (auto *l : {ha, hb}) {
+		l->setContentsMargins(0, 0, 0, 0);
+		l->setSpacing(6);
+	}
 
-	auto *row1 = new QHBoxLayout();
-	row1->setSpacing(4);
-	source_combo_ = new QComboBox(topBar);
+	source_combo_ = new QComboBox(header);
 	source_combo_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-	btn_new_source_ = new QPushButton(T("Dock.NewSource"), topBar);
+	source_combo_->setMinimumWidth(120);
+	btn_new_source_ = new QPushButton(T("Dock.NewSource"), header);
 	btn_new_source_->setCursor(Qt::PointingHandCursor);
-	btn_gpu_preview_ = new QToolButton(topBar);
-	btn_gpu_preview_->setText(T("Dock.GpuPreview"));
-	btn_gpu_preview_->setCheckable(true);
-	btn_gpu_preview_->setChecked(false);
-	btn_gpu_preview_->setCursor(Qt::PointingHandCursor);
-	row1->addWidget(source_combo_, 1);
-	row1->addWidget(btn_new_source_);
-	row1->addWidget(btn_gpu_preview_);
-	tb->addLayout(row1);
 
-	auto *row2 = new QHBoxLayout();
-	row2->setSpacing(4);
-	btn_add_title_ = new QPushButton(T("Dock.AddTitle"), topBar);
-	btn_add_text_ = new QPushButton(T("Dock.AddText"), topBar);
-	btn_add_table_ = new QPushButton(T("Dock.AddTable"), topBar);
-	for (auto *b : {btn_add_title_, btn_add_text_, btn_add_table_})
-		b->setCursor(Qt::PointingHandCursor);
-
-	btn_undo_ = new QToolButton(topBar);
-	btn_undo_->setText("↶");
-	btn_undo_->setToolTip(T("Dock.Undo"));
+	btn_undo_ = iconButton("↶", T("Dock.Undo"), header);
+	btn_redo_ = iconButton("↷", T("Dock.Redo"), header);
 	btn_undo_->setEnabled(false);
-
-	btn_redo_ = new QToolButton(topBar);
-	btn_redo_->setText("↷");
-	btn_redo_->setToolTip(T("Dock.Redo"));
 	btn_redo_->setEnabled(false);
 
-	chk_live_ = new QCheckBox(T("Dock.Live"), topBar);
-	chk_live_->setChecked(true);
+	btn_gpu_preview_ = iconButton(T("Dock.GpuPreview"), T("Dock.GpuPreviewTip"), header);
+	btn_gpu_preview_->setCheckable(true);
 
-	btn_apply_ = new QPushButton(T("Dock.Apply"), topBar);
+	chk_live_ = new QCheckBox(T("Dock.Live"), header);
+	chk_live_->setChecked(true);
+	btn_apply_ = new QPushButton(T("Dock.Apply"), header);
 	btn_apply_->setObjectName("mdfxPrimaryBtn");
 	btn_apply_->setCursor(Qt::PointingHandCursor);
 
-	row2->addWidget(btn_add_title_);
-	row2->addWidget(btn_add_text_);
-	row2->addWidget(btn_add_table_);
-	row2->addSpacing(6);
-	row2->addWidget(btn_undo_);
-	row2->addWidget(btn_redo_);
-	row2->addStretch(1);
-	row2->addWidget(chk_live_);
-	row2->addWidget(btn_apply_);
-	tb->addLayout(row2);
+	ha->addWidget(source_combo_, 1);
+	ha->addWidget(btn_new_source_);
+	hb->addWidget(btn_undo_);
+	hb->addWidget(btn_redo_);
+	hb->addWidget(btn_gpu_preview_);
+	hb->addStretch(1);
+	hb->addWidget(chk_live_);
+	hb->addWidget(btn_apply_);
+	header_grid_->addWidget(header_a_, 0, 0);
+	header_grid_->addWidget(header_b_, 0, 1);
+	header_grid_->setColumnStretch(0, 1);
+	root->addWidget(header);
 
-	root->addWidget(topBar);
+	main_split_ = new QSplitter(Qt::Horizontal, this);
+	main_split_->setChildrenCollapsible(false);
+	main_split_->setHandleWidth(1);
 
-	// ── Main Splitter (Left: Preview + Canvas + Layers | Right: Inspector) ─
-	auto *mainSplit = new QSplitter(Qt::Horizontal, this);
-	mainSplit->setChildrenCollapsible(false);
+	// ── Side panel: Text · Effects · Layers ──────────────────────────────
+	side_panel_ = new QWidget(main_split_);
+	side_panel_->setMinimumWidth(250);
+	auto *sl = new QVBoxLayout(side_panel_);
+	sl->setContentsMargins(8, 8, 8, 0);
+	sl->setSpacing(6);
 
-	// Left Pane
-	auto *leftWidget = new QWidget(mainSplit);
-	auto *leftLayout = new QVBoxLayout(leftWidget);
-	leftLayout->setContentsMargins(0, 0, 0, 0);
-	leftLayout->setSpacing(6);
+	auto *tabs = new QFrame(side_panel_);
+	tabs->setObjectName("mdfxSideTabs");
+	auto *tl = new QHBoxLayout(tabs);
+	tl->setContentsMargins(3, 3, 3, 3);
+	tl->setSpacing(2);
+	auto *tabGroup = new QButtonGroup(this);
+	tabGroup->setExclusive(true);
+	const char *tab_keys[TabCount] = {"Dock.Tab.Text", "Dock.Tab.Effects", "Dock.Tab.Layers"};
+	for (int i = 0; i < TabCount; ++i) {
+		auto *b = new QToolButton(tabs);
+		b->setObjectName("mdfxSideTab");
+		b->setText(T(tab_keys[i]));
+		b->setCheckable(true);
+		b->setCursor(Qt::PointingHandCursor);
+		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		tabGroup->addButton(b, i);
+		tl->addWidget(b);
+		side_tabs_[static_cast<size_t>(i)] = b;
+	}
+	sl->addWidget(tabs);
 
-	gpu_preview_ = new ObsPreviewWidget(leftWidget);
+	side_stack_ = new QStackedWidget(side_panel_);
+	text_panel_ = new mdfx::TextPanel(side_stack_);
+	effects_panel_ = new mdfx::EffectsPanel(side_stack_);
+	side_stack_->addWidget(text_panel_);
+	side_stack_->addWidget(effects_panel_);
+	side_stack_->addWidget(buildLayersPage(side_stack_));
+	sl->addWidget(side_stack_, 1);
+	connect(tabGroup, &QButtonGroup::idClicked, this, &MdfxDock::showSideTab);
+
+	// ── Workspace: contextual bar + canvas ───────────────────────────────
+	workspace_ = new QWidget(main_split_);
+	auto *wl = new QVBoxLayout(workspace_);
+	wl->setContentsMargins(8, 8, 8, 8);
+	wl->setSpacing(6);
+
+	context_bar_ = new mdfx::ContextToolbar(workspace_);
+	wl->addWidget(context_bar_);
+
+	empty_hint_ = new QLabel(T("Dock.EmptyHint"), workspace_);
+	empty_hint_->setObjectName("mdfxHint");
+	empty_hint_->setAlignment(Qt::AlignCenter);
+	empty_hint_->setMinimumHeight(context_bar_->sizeHint().height());
+	wl->addWidget(empty_hint_);
+
+	gpu_preview_ = new ObsPreviewWidget(workspace_);
 	gpu_preview_->setVisible(false);
 	gpu_preview_->setFixedHeight(170);
-	leftLayout->addWidget(gpu_preview_);
+	wl->addWidget(gpu_preview_);
 
-	canvas_view_ = new mdfx::CanvasView(leftWidget);
-	leftLayout->addWidget(canvas_view_, 3);
+	canvas_view_ = new mdfx::CanvasView(workspace_);
+	wl->addWidget(canvas_view_, 1);
 
-	// Layer list panel
-	auto *layersBox = new QGroupBox(T("Dock.Layers"), leftWidget);
-	auto *ll = new QVBoxLayout(layersBox);
-	ll->setContentsMargins(6, 6, 6, 6);
-	ll->setSpacing(4);
+	main_split_->addWidget(side_panel_);
+	main_split_->addWidget(workspace_);
+	main_split_->setStretchFactor(0, 0);
+	main_split_->setStretchFactor(1, 1);
+	main_split_->setSizes({290, 600});
+	root->addWidget(main_split_, 1);
 
-	auto *layerBtns = new QHBoxLayout();
-	layerBtns->setSpacing(3);
-	auto makeLBtn = [&](const QString &txt, const QString &tip) {
-		auto *b = new QToolButton(layersBox);
-		b->setText(txt);
-		b->setToolTip(tip);
-		b->setCursor(Qt::PointingHandCursor);
-		layerBtns->addWidget(b);
-		return b;
-	};
-	btn_layer_up_ = makeLBtn("↑", T("Dock.LayerUp"));
-	btn_layer_down_ = makeLBtn("↓", T("Dock.LayerDown"));
-	btn_layer_vis_ = makeLBtn("👁", T("Dock.LayerVisible"));
-	btn_layer_lock_ = makeLBtn("🔒", T("Dock.LayerLock"));
-	btn_layer_dup_ = makeLBtn("⧉", T("Dock.LayerDuplicate"));
-	btn_layer_del_ = makeLBtn("🗑", T("Dock.LayerDelete"));
-	layerBtns->addStretch(1);
-	ll->addLayout(layerBtns);
+	md_editor_ = new mdfx::MarkdownEditor(this);
+	md_editor_->hide();
 
-	layer_list_ = new QListWidget(layersBox);
-	layer_list_->setMaximumHeight(130);
-	ll->addWidget(layer_list_);
-	leftLayout->addWidget(layersBox, 1);
+	showSideTab(TabText);
+}
 
-	mainSplit->addWidget(leftWidget);
+QWidget *MdfxDock::buildLayersPage(QWidget *parent)
+{
+	auto *page = new QWidget(parent);
+	auto *ll = new QVBoxLayout(page);
+	ll->setContentsMargins(2, 8, 2, 8);
+	ll->setSpacing(6);
 
-	// Right Inspector Pane
-	auto *scroll = new QScrollArea(mainSplit);
-	scroll->setWidgetResizable(true);
-	scroll->setFrameShape(QFrame::NoFrame);
-	scroll->setMinimumWidth(260);
+	auto *hdr = new QLabel(T("Dock.Layers").toUpper(), page);
+	hdr->setObjectName("mdfxSectionLabel");
+	ll->addWidget(hdr);
 
-	inspector_body_ = new QWidget(scroll);
-	auto *insp = new QVBoxLayout(inspector_body_);
-	insp->setContentsMargins(4, 0, 4, 8);
-	insp->setSpacing(8);
+	auto *btns = new QHBoxLayout();
+	btns->setSpacing(3);
+	btn_layer_up_ = iconButton("↑", T("Dock.LayerUp"), page);
+	btn_layer_down_ = iconButton("↓", T("Dock.LayerDown"), page);
+	btn_layer_vis_ = iconButton(T("Dock.LayerVisibleShort"), T("Dock.LayerVisible"), page);
+	btn_layer_lock_ = iconButton(T("Dock.LayerLockShort"), T("Dock.LayerLock"), page);
+	btn_layer_dup_ = iconButton("⧉", T("Dock.LayerDuplicate"), page);
+	btn_layer_del_ = iconButton("✕", T("Dock.LayerDelete"), page);
+	for (auto *b : {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
+		btns->addWidget(b);
+	btns->addStretch(1);
+	ll->addLayout(btns);
 
-	// 1) Content & Markdown
-	auto *contentBox = new QGroupBox(T("Dock.Section.Content"), inspector_body_);
-	auto *cl = new QVBoxLayout(contentBox);
-	cl->setSpacing(5);
-	edit_name_ = new QLineEdit(contentBox);
-	edit_name_->setPlaceholderText(T("Dock.LayerName"));
-	edit_markdown_ = new QPlainTextEdit(contentBox);
-	edit_markdown_->setMinimumHeight(90);
-	edit_markdown_->setMaximumHeight(150);
-	edit_markdown_->setPlaceholderText("# Título {fx=wavy+rainbow}");
-	cl->addWidget(edit_name_);
-	cl->addWidget(edit_markdown_);
-	insp->addWidget(contentBox);
+	layer_list_ = new QListWidget(page);
+	layer_list_->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed);
+	ll->addWidget(layer_list_, 1);
 
-	// 2) Geometry & Opacity
-	auto *geoBox = new QGroupBox(T("Dock.Section.Geometry"), inspector_body_);
-	auto *gl = new QGridLayout(geoBox);
-	gl->setSpacing(4);
-	auto makeSpin = [&](int lo, int hi) {
-		auto *s = new QSpinBox(geoBox);
-		s->setRange(lo, hi);
-		return s;
-	};
-	spin_x_ = makeSpin(-8192, 8192);
-	spin_y_ = makeSpin(-8192, 8192);
-	spin_w_ = makeSpin(40, 8192);
-	spin_h_ = makeSpin(24, 8192);
-	gl->addWidget(new QLabel("X", geoBox), 0, 0);
-	gl->addWidget(spin_x_, 0, 1);
-	gl->addWidget(new QLabel("Y", geoBox), 0, 2);
-	gl->addWidget(spin_y_, 0, 3);
-	gl->addWidget(new QLabel("W", geoBox), 1, 0);
-	gl->addWidget(spin_w_, 1, 1);
-	gl->addWidget(new QLabel("H", geoBox), 1, 2);
-	gl->addWidget(spin_h_, 1, 3);
-
-	auto *opRow = new QHBoxLayout();
-	opRow->addWidget(new QLabel(T("Dock.Opacity"), geoBox));
-	slider_opacity_ = new QSlider(Qt::Horizontal, geoBox);
-	slider_opacity_->setRange(0, 100);
-	lbl_opacity_ = new QLabel("100%", geoBox);
-	lbl_opacity_->setMinimumWidth(36);
-	lbl_opacity_->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-	opRow->addWidget(slider_opacity_, 1);
-	opRow->addWidget(lbl_opacity_);
-	gl->addLayout(opRow, 2, 0, 1, 4);
-	insp->addWidget(geoBox);
-
-	// 3) Typography & Style
-	auto *styleBox = new QGroupBox(T("Dock.Section.Style"), inspector_body_);
-	auto *sl = new QGridLayout(styleBox);
-	sl->setSpacing(5);
-
-	font_combo_ = new mdfx::FontPicker(styleBox);
-	sl->addWidget(font_combo_, 0, 0, 1, 4);
-
-	spin_font_size_ = new QSpinBox(styleBox);
-	spin_font_size_->setRange(8, 256);
-	spin_font_size_->setSuffix(" px");
-
-	combo_weight_ = new QComboBox(styleBox);
-	combo_weight_->addItem("400", 400);
-	combo_weight_->addItem("600", 600);
-	combo_weight_->addItem("700", 700);
-	combo_weight_->addItem("800", 800);
-	combo_weight_->addItem("900", 900);
-
-	btn_italic_ = new QToolButton(styleBox);
-	btn_italic_->setText("I");
-	QFont ifont = btn_italic_->font();
-	ifont.setItalic(true);
-	ifont.setBold(true);
-	btn_italic_->setFont(ifont);
-	btn_italic_->setCheckable(true);
-	btn_italic_->setFixedWidth(28);
-
-	btn_color_ = new QPushButton(styleBox);
-	btn_color_->setCursor(Qt::PointingHandCursor);
-	btn_color_->setMinimumWidth(52);
-
-	sl->addWidget(spin_font_size_, 1, 0);
-	sl->addWidget(combo_weight_, 1, 1);
-	sl->addWidget(btn_italic_, 1, 2);
-	sl->addWidget(btn_color_, 1, 3);
-
-	spin_line_height_ = new QDoubleSpinBox(styleBox);
-	spin_line_height_->setRange(0.8, 3.0);
-	spin_line_height_->setSingleStep(0.05);
-	spin_line_height_->setDecimals(2);
-
-	btn_align_left_ = new QToolButton(styleBox);
-	btn_align_left_->setText("⯇");
-	btn_align_left_->setToolTip(T("Source.Align.Left"));
-	btn_align_left_->setCheckable(true);
-
-	btn_align_center_ = new QToolButton(styleBox);
-	btn_align_center_->setText("≡");
-	btn_align_center_->setToolTip(T("Source.Align.Center"));
-	btn_align_center_->setCheckable(true);
-
-	btn_align_right_ = new QToolButton(styleBox);
-	btn_align_right_->setText("⯈");
-	btn_align_right_->setToolTip(T("Source.Align.Right"));
-	btn_align_right_->setCheckable(true);
-
-	auto *alignRow = new QHBoxLayout();
-	alignRow->setSpacing(2);
-	alignRow->addWidget(btn_align_left_);
-	alignRow->addWidget(btn_align_center_);
-	alignRow->addWidget(btn_align_right_);
-
-	sl->addWidget(new QLabel(T("Source.LineHeight"), styleBox), 2, 0);
-	sl->addWidget(spin_line_height_, 2, 1);
-	sl->addLayout(alignRow, 2, 2, 1, 2);
-	insp->addWidget(styleBox);
-
-	// 4) Heading FX Cards & Sliders
-	auto *fxBox = new QGroupBox(T("Dock.Section.Fx"), inspector_body_);
-	auto *fxl = new QVBoxLayout(fxBox);
-	fxl->setSpacing(6);
-
-	auto *cardsGrid = new QGridLayout();
-	cardsGrid->setSpacing(4);
-	fx_wavy_ = makeFxCard(T("Dock.Fx.Wavy"), fxBox);
-	fx_rainbow_ = makeFxCard(T("Dock.Fx.Rainbow"), fxBox);
-	fx_aurora_ = makeFxCard(T("Dock.Fx.Aurora"), fxBox);
-	fx_pulse_ = makeFxCard(T("Dock.Fx.Pulse"), fxBox);
-	fx_glow_ = makeFxCard(T("Dock.Fx.Glow"), fxBox);
-	cardsGrid->addWidget(fx_wavy_, 0, 0);
-	cardsGrid->addWidget(fx_rainbow_, 0, 1);
-	cardsGrid->addWidget(fx_aurora_, 1, 0);
-	cardsGrid->addWidget(fx_pulse_, 1, 1);
-	cardsGrid->addWidget(fx_glow_, 2, 0, 1, 2);
-	fxl->addLayout(cardsGrid);
-
-	auto addFxSlider = [&](const QString &label, int lo, int hi, QSlider *&sliderOut, QLabel *&valOut) {
-		auto *row = new QHBoxLayout();
-		row->setSpacing(6);
-		auto *nameLbl = new QLabel(label, fxBox);
-		nameLbl->setMinimumWidth(72);
-		sliderOut = new QSlider(Qt::Horizontal, fxBox);
-		sliderOut->setRange(lo, hi);
-		valOut = new QLabel(fxBox);
-		valOut->setMinimumWidth(42);
-		valOut->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-		row->addWidget(nameLbl);
-		row->addWidget(sliderOut, 1);
-		row->addWidget(valOut);
-		fxl->addLayout(row);
-	};
-
-	addFxSlider(T("Dock.Fx.Speed"), 0, 300, slider_fx_speed_, lbl_fx_speed_); // 0.00 .. 3.00 cycles/s
-	addFxSlider(T("Dock.Fx.Amplitude"), 0, 64, slider_fx_amp_, lbl_fx_amp_);
-	addFxSlider(T("Dock.Fx.Frequency"), 0, 40, slider_fx_freq_, lbl_fx_freq_); // 0.0 .. 4.0
-	addFxSlider(T("Dock.Fx.Phase"), 0, 100, slider_fx_phase_, lbl_fx_phase_);  // 0.00 .. 1.00
-	addFxSlider(T("Dock.Fx.GlowAmt"), 0, 100, slider_fx_glow_, lbl_fx_glow_);  // 0.00 .. 1.00
-
-	insp->addWidget(fxBox);
-	insp->addStretch(1);
-
-	scroll->setWidget(inspector_body_);
-	mainSplit->addWidget(scroll);
-	mainSplit->setStretchFactor(0, 3);
-	mainSplit->setStretchFactor(1, 2);
-
-	root->addWidget(mainSplit, 1);
+	auto *hint = new QLabel(T("Dock.LayersHint"), page);
+	hint->setObjectName("mdfxHint");
+	hint->setWordWrap(true);
+	ll->addWidget(hint);
+	return page;
 }
 
 void MdfxDock::applyStylesheet()
 {
-	setStyleSheet(R"(
-		#mdfxToolbar {
-			border: 1px solid rgba(255, 255, 255, 0.10);
-			border-radius: 6px;
-		}
-		#mdfxPrimaryBtn {
-			background: #0284c7;
-			color: white;
-			font-weight: 600;
-			border-radius: 4px;
-			padding: 4px 10px;
-		}
-		#mdfxPrimaryBtn:hover { background: #0ea5e9; }
-		#mdfxFxCard {
-			border: 1px solid rgba(255, 255, 255, 0.16);
-			border-radius: 6px;
-			padding: 4px 6px;
-			font-weight: 600;
-		}
-		#mdfxFxCard:checked {
-			background: rgba(14, 165, 233, 0.28);
-			border-color: #38bdf8;
-			color: #e0f2fe;
-		}
-	)");
+	QFile qss(":/mdfx/dock.qss");
+	if (qss.open(QIODevice::ReadOnly | QIODevice::Text))
+		setStyleSheet(QString::fromUtf8(qss.readAll()));
+	else
+		obs_log(LOG_WARNING, "dock stylesheet resource not found");
+}
+
+void MdfxDock::showSideTab(int tab)
+{
+	tab = std::clamp(tab, 0, TabCount - 1);
+	side_stack_->setCurrentIndex(tab);
+	side_tabs_[static_cast<size_t>(tab)]->setChecked(true);
+	context_bar_->setEffectsActive(tab == TabEffects);
+}
+
+void MdfxDock::resizeEvent(QResizeEvent *event)
+{
+	QWidget::resizeEvent(event);
+	updateResponsiveLayout();
+}
+
+void MdfxDock::updateResponsiveLayout()
+{
+	const bool narrow = width() < kNarrowWidth;
+	if (narrow == narrow_ && main_split_->count() == 2)
+		return;
+	narrow_ = narrow;
+
+	// Header: one row, or the source picker above the actions
+	header_grid_->removeWidget(header_a_);
+	header_grid_->removeWidget(header_b_);
+	header_grid_->addWidget(header_a_, 0, 0);
+	header_grid_->addWidget(header_b_, narrow ? 1 : 0, narrow ? 0 : 1);
+	header_grid_->setColumnStretch(1, 0);
+
+	if (narrow) {
+		// Canvas on top, panel underneath
+		main_split_->setOrientation(Qt::Vertical);
+		main_split_->insertWidget(0, workspace_);
+		side_panel_->setMinimumWidth(0);
+		main_split_->setSizes({std::max(200, height() / 2), std::max(200, height() / 2)});
+	} else {
+		main_split_->setOrientation(Qt::Horizontal);
+		main_split_->insertWidget(0, side_panel_);
+		side_panel_->setMinimumWidth(250);
+		main_split_->setSizes({290, std::max(300, width() - 290)});
+	}
 }
 
 void MdfxDock::connectSignals()
@@ -463,7 +379,7 @@ void MdfxDock::connectSignals()
 	connect(undo_stack_, &QUndoStack::canUndoChanged, btn_undo_, &QToolButton::setEnabled);
 	connect(undo_stack_, &QUndoStack::canRedoChanged, btn_redo_, &QToolButton::setEnabled);
 
-	// Top bar
+	// Header
 	connect(source_combo_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int idx) {
 		if (updating_ui_ || idx < 0)
 			return;
@@ -479,21 +395,83 @@ void MdfxDock::connectSignals()
 	});
 	connect(btn_apply_, &QPushButton::clicked, this, [this] { pushToActiveSource(comp_); });
 
-	connect(btn_add_title_, &QPushButton::clicked, this, [this] {
+	// Text panel
+	connect(text_panel_, &mdfx::TextPanel::addTitle, this, [this] {
 		addLayer(mdfx::make_title_layer(comp_.canvas_width, comp_.canvas_height), T("Dock.AddTitle"));
 	});
-	connect(btn_add_text_, &QPushButton::clicked, this, [this] {
+	connect(text_panel_, &mdfx::TextPanel::addSubtitle, this, [this] {
+		addLayer(mdfx::make_subtitle_layer(comp_.canvas_width, comp_.canvas_height), T("Dock.AddSubtitle"));
+	});
+	connect(text_panel_, &mdfx::TextPanel::addText, this, [this] {
 		addLayer(mdfx::make_text_layer(comp_.canvas_width, comp_.canvas_height), T("Dock.AddText"));
 	});
-	connect(btn_add_table_, &QPushButton::clicked, this, [this] {
+	connect(text_panel_, &mdfx::TextPanel::addTable, this, [this] {
 		addLayer(mdfx::make_table_layer(comp_.canvas_width, comp_.canvas_height), T("Dock.AddTable"));
+	});
+	connect(text_panel_, &mdfx::TextPanel::templateChosen, this, &MdfxDock::insertTemplate);
+
+	// Effects panel
+	connect(effects_panel_, &mdfx::EffectsPanel::fxEdited, this, &MdfxDock::applyFx);
+
+	// Contextual bar
+	using mdfx::ContextToolbar;
+	connect(context_bar_, &ContextToolbar::fontChosen, this, [this](const QString &family) {
+		mutateSelected(T("Dock.Font"), mdfx::UndoNoMerge,
+			       [&](mdfx::Layer &l) { l.style.font_family = family.toStdString(); });
+	});
+	connect(context_bar_, &ContextToolbar::sizeEdited, this, [this](int px) {
+		mutateSelected(T("Dock.FontSize"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.style.font_size = px; });
+	});
+	connect(context_bar_, &ContextToolbar::colorChosen, this, [this](const QColor &c) {
+		mutateSelected(T("Source.Color"), mdfx::UndoNoMerge, [&](mdfx::Layer &l) {
+			l.style.foreground = {static_cast<uint8_t>(c.red()), static_cast<uint8_t>(c.green()),
+					      static_cast<uint8_t>(c.blue()), static_cast<uint8_t>(c.alpha())};
+		});
+	});
+	connect(context_bar_, &ContextToolbar::boldToggled, this, [this](bool on) {
+		mutateSelected(T("Dock.Bold"), mdfx::UndoNoMerge,
+			       [&](mdfx::Layer &l) { l.style.font_weight = on ? 700 : 400; });
+	});
+	connect(context_bar_, &ContextToolbar::italicToggled, this, [this](bool on) {
+		mutateSelected(T("Dock.Italic"), mdfx::UndoNoMerge, [&](mdfx::Layer &l) { l.style.italic = on; });
+	});
+	connect(context_bar_, &ContextToolbar::alignChosen, this, [this](const QString &align) {
+		mutateSelected(T("Source.Align"), mdfx::UndoNoMerge,
+			       [&](mdfx::Layer &l) { l.style.align = align.toStdString(); });
+	});
+	connect(context_bar_, &ContextToolbar::effectsClicked, this, [this] {
+		showSideTab(side_stack_->currentIndex() == TabEffects ? TabText : TabEffects);
+	});
+	connect(context_bar_, &ContextToolbar::markdownClicked, this, &MdfxDock::openMarkdownEditor);
+	connect(context_bar_, &ContextToolbar::geometryEdited, this, [this](double x, double y, double w, double h) {
+		mutateSelected(T("Dock.Section.Geometry"), mdfx::UndoMergeGeometry,
+			       [&](mdfx::Layer &l) { l.rect = {x, y, w, h}; });
+	});
+	connect(context_bar_, &ContextToolbar::opacityEdited, this, [this](int pct) {
+		mutateSelected(T("Dock.Opacity"), mdfx::UndoMergeOpacity,
+			       [&](mdfx::Layer &l) { l.opacity = static_cast<double>(pct) / 100.0; });
+	});
+	connect(context_bar_, &ContextToolbar::lineHeightEdited, this, [this](double v) {
+		mutateSelected(T("Source.LineHeight"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.style.line_height = v; });
+	});
+
+	// Markdown editor
+	connect(md_editor_, &mdfx::MarkdownEditor::markdownEdited, this, [this](const QString &id, const QString &md) {
+		if (id.toStdString() != selected_id_)
+			return;
+		mutateSelected("Markdown", mdfx::UndoMergeMarkdown, [&](mdfx::Layer &l) { l.markdown = md.toStdString(); });
+	});
+	connect(md_editor_, &mdfx::MarkdownEditor::nameEdited, this, [this](const QString &id, const QString &name) {
+		if (id.toStdString() != selected_id_)
+			return;
+		mutateSelected(T("Dock.LayerName"), mdfx::UndoMergeStyle, [&](mdfx::Layer &l) { l.name = name.toStdString(); });
 	});
 
 	// Canvas interactions
 	connect(canvas_view_, &mdfx::CanvasView::layerSelected, this, [this](const QString &id) {
 		selected_id_ = id.toStdString();
 		syncLayerList();
-		syncInspector();
+		syncSelectionUi();
 		canvas_view_->setComposition(comp_, selected_id_);
 	});
 
@@ -506,12 +484,8 @@ void MdfxDock::connectSignals()
 					break;
 				}
 			}
-			updating_ui_ = true;
-			spin_x_->setValue(static_cast<int>(std::lround(x)));
-			spin_y_->setValue(static_cast<int>(std::lround(y)));
-			spin_w_->setValue(static_cast<int>(std::lround(w)));
-			spin_h_->setValue(static_cast<int>(std::lround(h)));
-			updating_ui_ = false;
+			if (const auto *l = selectedLayer())
+				context_bar_->setLayer(*l);
 			if (chk_live_->isChecked())
 				pushToActiveSource(comp_);
 		});
@@ -545,28 +519,22 @@ void MdfxDock::connectSignals()
 	connect(canvas_view_, &mdfx::CanvasView::layerDoubleClicked, this, [this](const QString &id) {
 		selected_id_ = id.toStdString();
 		syncAllUi();
-		edit_markdown_->setFocus();
-		edit_markdown_->selectAll();
+		openMarkdownEditor();
 	});
 
 	connect(canvas_view_, &mdfx::CanvasView::nudgeRequested, this, [this](double dx, double dy) {
 		auto *l = selectedLayer();
 		if (!l || mdfx::effective_locked(comp_, *l))
 			return;
-		mdfx::Composition next = comp_;
-		for (auto &nl : next.layers) {
-			if (nl.id == l->id) {
-				nl.rect.x += dx;
-				nl.rect.y += dy;
-				break;
-			}
-		}
-		commitChange(T("Dock.Section.Geometry"), next, l->id, mdfx::UndoMergeGeometry);
+		mutateSelected(T("Dock.Section.Geometry"), mdfx::UndoMergeGeometry, [&](mdfx::Layer &nl) {
+			nl.rect.x += dx;
+			nl.rect.y += dy;
+		});
 	});
 	connect(canvas_view_, &mdfx::CanvasView::deleteRequested, this, &MdfxDock::deleteSelectedLayer);
 	connect(canvas_view_, &mdfx::CanvasView::duplicateRequested, this, &MdfxDock::duplicateSelectedLayer);
 
-	// Layer list controls
+	// Layers page
 	connect(layer_list_, &QListWidget::currentRowChanged, this, [this](int row) {
 		if (updating_ui_ || row < 0)
 			return;
@@ -575,7 +543,16 @@ void MdfxDock::connectSignals()
 			return;
 		selected_id_ = item->data(Qt::UserRole).toString().toStdString();
 		canvas_view_->setComposition(comp_, selected_id_);
-		syncInspector();
+		syncSelectionUi();
+	});
+	connect(layer_list_, &QListWidget::itemChanged, this, [this](QListWidgetItem *item) {
+		if (updating_ui_ || !item)
+			return;
+		const std::string id = item->data(Qt::UserRole).toString().toStdString();
+		const std::string name = item->text().trimmed().toStdString();
+		if (id != selected_id_ || name.empty())
+			return;
+		mutateSelected(T("Dock.LayerName"), mdfx::UndoNoMerge, [&](mdfx::Layer &l) { l.name = name; });
 	});
 	connect(btn_layer_up_, &QToolButton::clicked, this, [this] { moveSelectedLayer(+1); });
 	connect(btn_layer_down_, &QToolButton::clicked, this, [this] { moveSelectedLayer(-1); });
@@ -583,167 +560,6 @@ void MdfxDock::connectSignals()
 	connect(btn_layer_lock_, &QToolButton::clicked, this, &MdfxDock::toggleSelectedLocked);
 	connect(btn_layer_dup_, &QToolButton::clicked, this, &MdfxDock::duplicateSelectedLayer);
 	connect(btn_layer_del_, &QToolButton::clicked, this, &MdfxDock::deleteSelectedLayer);
-
-	// Inspector: Name & Markdown
-	connect(edit_name_, &QLineEdit::textEdited, this, [this](const QString &txt) {
-		if (updating_ui_ || !selectedLayer())
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &l : next.layers) {
-			if (l.id == selected_id_) {
-				l.name = txt.toStdString();
-				break;
-			}
-		}
-		commitChange(T("Dock.LayerName"), next, selected_id_, mdfx::UndoMergeStyle);
-	});
-
-	connect(edit_markdown_, &QPlainTextEdit::textChanged, this, [this] {
-		if (updating_ui_ || !selectedLayer())
-			return;
-		const std::string md = edit_markdown_->toPlainText().toStdString();
-		if (md == selectedLayer()->markdown)
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &l : next.layers) {
-			if (l.id == selected_id_) {
-				l.markdown = md;
-				break;
-			}
-		}
-		commitChange("Markdown", next, selected_id_, mdfx::UndoMergeMarkdown);
-	});
-
-	// Inspector: Geometry & Opacity
-	auto onGeoChanged = [this] {
-		if (updating_ui_ || !selectedLayer())
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &l : next.layers) {
-			if (l.id == selected_id_) {
-				l.rect.x = spin_x_->value();
-				l.rect.y = spin_y_->value();
-				l.rect.width = spin_w_->value();
-				l.rect.height = spin_h_->value();
-				break;
-			}
-		}
-		commitChange(T("Dock.Section.Geometry"), next, selected_id_, mdfx::UndoMergeGeometry);
-	};
-	for (auto *s : {spin_x_, spin_y_, spin_w_, spin_h_})
-		connect(s, QOverload<int>::of(&QSpinBox::valueChanged), this, onGeoChanged);
-
-	connect(slider_opacity_, &QSlider::valueChanged, this, [this](int val) {
-		lbl_opacity_->setText(QString("%1%").arg(val));
-		if (updating_ui_ || !selectedLayer())
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &l : next.layers) {
-			if (l.id == selected_id_) {
-				l.opacity = static_cast<double>(val) / 100.0;
-				break;
-			}
-		}
-		commitChange(T("Dock.Opacity"), next, selected_id_, mdfx::UndoMergeOpacity);
-	});
-
-	// Inspector: Style
-	auto onStyleChanged = [this] {
-		if (updating_ui_ || !selectedLayer())
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &l : next.layers) {
-			if (l.id == selected_id_) {
-				l.style.font_family = font_combo_->family().toStdString();
-				l.style.font_size = spin_font_size_->value();
-				l.style.font_weight = combo_weight_->currentData().toInt();
-				l.style.italic = btn_italic_->isChecked();
-				l.style.line_height = spin_line_height_->value();
-				break;
-			}
-		}
-		commitChange(T("Dock.Section.Style"), next, selected_id_, mdfx::UndoMergeStyle);
-	};
-	connect(font_combo_, &mdfx::FontPicker::familyChosen, this, onStyleChanged);
-	connect(spin_font_size_, QOverload<int>::of(&QSpinBox::valueChanged), this, onStyleChanged);
-	connect(combo_weight_, QOverload<int>::of(&QComboBox::currentIndexChanged), this, onStyleChanged);
-	connect(btn_italic_, &QToolButton::toggled, this, onStyleChanged);
-	connect(spin_line_height_, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, onStyleChanged);
-
-	connect(btn_color_, &QPushButton::clicked, this, [this] {
-		const auto *l = selectedLayer();
-		if (!l)
-			return;
-		const QColor init(l->style.foreground.r, l->style.foreground.g, l->style.foreground.b,
-				  l->style.foreground.a);
-		const QColor chosen =
-			QColorDialog::getColor(init, this, T("Source.Color"), QColorDialog::ShowAlphaChannel);
-		if (!chosen.isValid())
-			return;
-		mdfx::Composition next = comp_;
-		for (auto &nl : next.layers) {
-			if (nl.id == selected_id_) {
-				nl.style.foreground = {
-					static_cast<uint8_t>(chosen.red()),
-					static_cast<uint8_t>(chosen.green()),
-					static_cast<uint8_t>(chosen.blue()),
-					static_cast<uint8_t>(chosen.alpha()),
-				};
-				break;
-			}
-		}
-		commitChange(T("Source.Color"), next, selected_id_, mdfx::UndoNoMerge);
-	});
-
-	auto connectAlign = [&](QToolButton *btn, const char *val) {
-		connect(btn, &QToolButton::clicked, this, [this, val] {
-			if (updating_ui_ || !selectedLayer())
-				return;
-			mdfx::Composition next = comp_;
-			for (auto &l : next.layers) {
-				if (l.id == selected_id_) {
-					l.style.align = val;
-					break;
-				}
-			}
-			commitChange(T("Source.Align"), next, selected_id_, mdfx::UndoNoMerge);
-		});
-	};
-	connectAlign(btn_align_left_, "left");
-	connectAlign(btn_align_center_, "center");
-	connectAlign(btn_align_right_, "right");
-
-	// Inspector: FX Cards (rainbow & aurora are mutually exclusive)
-	connect(fx_rainbow_, &QToolButton::toggled, this, [this](bool on) {
-		if (updating_ui_)
-			return;
-		if (on && fx_aurora_->isChecked()) {
-			QSignalBlocker b(fx_aurora_);
-			fx_aurora_->setChecked(false);
-		}
-		applyFxFromUi(true);
-	});
-	connect(fx_aurora_, &QToolButton::toggled, this, [this](bool on) {
-		if (updating_ui_)
-			return;
-		if (on && fx_rainbow_->isChecked()) {
-			QSignalBlocker b(fx_rainbow_);
-			fx_rainbow_->setChecked(false);
-		}
-		applyFxFromUi(true);
-	});
-	for (auto *card : {fx_wavy_, fx_pulse_, fx_glow_}) {
-		connect(card, &QToolButton::toggled, this, [this] {
-			if (!updating_ui_)
-				applyFxFromUi(true);
-		});
-	}
-	for (auto *sl : {slider_fx_speed_, slider_fx_amp_, slider_fx_freq_, slider_fx_phase_, slider_fx_glow_}) {
-		connect(sl, &QSlider::valueChanged, this, [this] {
-			if (!updating_ui_)
-				applyFxFromUi(false);
-		});
-	}
 }
 
 /* ============================================================================
@@ -1120,6 +936,59 @@ void MdfxDock::toggleSelectedLocked()
 	commitChange(T("Dock.LayerLock"), next, selected_id_, mdfx::UndoNoMerge);
 }
 
+void MdfxDock::mutateSelected(const QString &label, int merge_id, const std::function<void(mdfx::Layer &)> &fn)
+{
+	if (updating_ui_ || !selectedLayer())
+		return;
+	mdfx::Composition next = comp_;
+	for (auto &l : next.layers) {
+		if (l.id == selected_id_) {
+			fn(l);
+			break;
+		}
+	}
+	if (next == comp_)
+		return;
+	commitChange(label, next, selected_id_, merge_id);
+}
+
+void MdfxDock::insertTemplate(const mdfx::TextTemplate *tpl)
+{
+	if (!tpl || !tpl->build)
+		return;
+	mdfx::TemplateResult res = tpl->build(comp_.canvas_width, comp_.canvas_height);
+	if (res.layers.empty())
+		return;
+
+	requestFonts(res.layers);
+
+	mdfx::Composition next = comp_;
+	if (res.group)
+		next.groups.push_back(*res.group);
+	const std::string first = res.layers.front().id;
+	for (auto &l : res.layers)
+		next.layers.push_back(std::move(l));
+	commitChange(T(tpl->name_key.c_str()), next, first, mdfx::UndoNoMerge);
+}
+
+void MdfxDock::requestFonts(const std::vector<mdfx::Layer> &layers)
+{
+	auto *fm = mdfx::FontManager::instance();
+	if (!fm)
+		return;
+	for (const auto &l : layers)
+		fm->ensureFont(QString::fromStdString(l.style.font_family), true);
+}
+
+void MdfxDock::openMarkdownEditor()
+{
+	const auto *l = selectedLayer();
+	if (!l)
+		return;
+	md_editor_->openFor(QString::fromStdString(l->id), QString::fromStdString(l->name),
+			    QString::fromStdString(l->markdown));
+}
+
 /* ============================================================================
  * UI Sync
  * ========================================================================== */
@@ -1128,24 +997,29 @@ void MdfxDock::syncAllUi()
 {
 	canvas_view_->setComposition(comp_, selected_id_);
 	syncLayerList();
-	syncInspector();
+	syncSelectionUi();
 }
 
 void MdfxDock::syncLayerList()
 {
 	updating_ui_ = true;
 	layer_list_->clear();
-	// Show top-most layer first (standard design tool order)
+	static const QIcon lock = lockIcon();
+	// Top-most layer first (standard design tool order)
 	int selected_row = -1;
 	for (int i = static_cast<int>(comp_.layers.size()) - 1; i >= 0; --i) {
 		const auto &l = comp_.layers[static_cast<size_t>(i)];
-		QString label = QString::fromStdString(l.name);
-		if (!l.visible)
-			label = "[oculto] " + label;
-		if (l.locked)
-			label += " 🔒";
-		auto *item = new QListWidgetItem(label, layer_list_);
+		auto *item = new QListWidgetItem(QString::fromStdString(l.name), layer_list_);
 		item->setData(Qt::UserRole, QString::fromStdString(l.id));
+		item->setFlags(item->flags() | Qt::ItemIsEditable);
+		if (!l.visible) {
+			QFont f = item->font();
+			f.setItalic(true);
+			item->setFont(f);
+			item->setForeground(mdfx::theme::kMuted);
+		}
+		if (l.locked)
+			item->setIcon(lock);
 		if (l.id == selected_id_)
 			selected_row = layer_list_->count() - 1;
 	}
@@ -1154,148 +1028,58 @@ void MdfxDock::syncLayerList()
 	updating_ui_ = false;
 }
 
-void MdfxDock::syncInspector()
+void MdfxDock::syncSelectionUi()
 {
 	const auto *l = selectedLayer();
-	inspector_body_->setEnabled(l != nullptr);
-	if (!l)
+	context_bar_->setVisible(l != nullptr);
+	empty_hint_->setVisible(l == nullptr);
+	for (auto *b : {btn_layer_up_, btn_layer_down_, btn_layer_vis_, btn_layer_lock_, btn_layer_dup_, btn_layer_del_})
+		b->setEnabled(l != nullptr);
+
+	if (!l) {
+		effects_panel_->setFx(mdfx::FxConfig{}, false);
+		if (md_editor_->isVisible())
+			md_editor_->setLayer(QString(), QString(), QString());
 		return;
+	}
 
 	updating_ui_ = true;
-
-	if (edit_name_->text().toStdString() != l->name)
-		edit_name_->setText(QString::fromStdString(l->name));
-
-	if (edit_markdown_->toPlainText().toStdString() != l->markdown)
-		edit_markdown_->setPlainText(QString::fromStdString(l->markdown));
-
-	spin_x_->setValue(static_cast<int>(std::lround(l->rect.x)));
-	spin_y_->setValue(static_cast<int>(std::lround(l->rect.y)));
-	spin_w_->setValue(static_cast<int>(std::lround(l->rect.width)));
-	spin_h_->setValue(static_cast<int>(std::lround(l->rect.height)));
-
-	const int op_pct = std::clamp(static_cast<int>(std::lround(l->opacity * 100.0)), 0, 100);
-	slider_opacity_->setValue(op_pct);
-	lbl_opacity_->setText(QString("%1%").arg(op_pct));
-
-	font_combo_->setFamily(QString::fromStdString(l->style.font_family));
-	spin_font_size_->setValue(l->style.font_size);
-
-	int widx = combo_weight_->findData(l->style.font_weight);
-	if (widx < 0)
-		widx = 0;
-	combo_weight_->setCurrentIndex(widx);
-	btn_italic_->setChecked(l->style.italic);
-	updateColorButton(l->style.foreground);
-	spin_line_height_->setValue(l->style.line_height);
-
-	btn_align_left_->setChecked(l->style.align == "left");
-	btn_align_center_->setChecked(l->style.align == "center");
-	btn_align_right_->setChecked(l->style.align == "right");
-
-	updateFxControlsFromMarkdown(l->markdown);
-
+	context_bar_->setLayer(*l);
 	updating_ui_ = false;
-}
 
-void MdfxDock::updateColorButton(const mdfx::RgbaColor &c)
-{
-	const QString hex = QString::fromStdString(mdfx::rgba_to_hex(c));
-	const int luma = (c.r * 299 + c.g * 587 + c.b * 114) / 1000;
-	const char *fg = (luma > 135) ? "#111" : "#fff";
-	btn_color_->setText(hex.left(7));
-	btn_color_->setStyleSheet(
-		QString("background: rgba(%1,%2,%3,%4); color: %5; border: 1px solid rgba(255,255,255,0.25); "
-			"border-radius: 4px; padding: 3px 6px;")
-			.arg(c.r)
-			.arg(c.g)
-			.arg(c.b)
-			.arg(c.a)
-			.arg(fg));
-}
-
-void MdfxDock::updateFxControlsFromMarkdown(const std::string &markdown)
-{
 	int line = -1;
 	mdfx::FxConfig fx;
-	mdfx::find_first_heading_fx(markdown, line, fx);
+	mdfx::find_first_heading_fx(l->markdown, line, fx);
+	effects_panel_->setFx(fx, true);
 
-	fx_wavy_->setChecked(fx.has_wavy);
-	fx_rainbow_->setChecked(fx.color_fx == mdfx::ColorFx::Rainbow);
-	fx_aurora_->setChecked(fx.color_fx == mdfx::ColorFx::Aurora);
-	fx_pulse_->setChecked(fx.has_pulse);
-	fx_glow_->setChecked(fx.has_glow);
-
-	const int sp = std::clamp(static_cast<int>(std::lround(fx.speed * 100.0f)), 0, 300);
-	const int am = std::clamp(static_cast<int>(std::lround(fx.amplitude)), 0, 64);
-	const int fr = std::clamp(static_cast<int>(std::lround(fx.frequency * 10.0f)), 0, 40);
-	const int ph = std::clamp(static_cast<int>(std::lround(fx.phase * 100.0f)), 0, 100);
-	const int gl = std::clamp(static_cast<int>(std::lround(fx.glow * 100.0f)), 0, 100);
-
-	slider_fx_speed_->setValue(sp);
-	slider_fx_amp_->setValue(am);
-	slider_fx_freq_->setValue(fr);
-	slider_fx_phase_->setValue(ph);
-	slider_fx_glow_->setValue(gl);
-
-	lbl_fx_speed_->setText(QString::number(fx.speed, 'f', 2));
-	lbl_fx_amp_->setText(QString("%1 px").arg(am));
-	lbl_fx_freq_->setText(QString::number(fx.frequency, 'f', 1));
-	lbl_fx_phase_->setText(QString::number(fx.phase, 'f', 2));
-	lbl_fx_glow_->setText(QString::number(fx.glow, 'f', 2));
+	if (md_editor_->isVisible())
+		md_editor_->setLayer(QString::fromStdString(l->id), QString::fromStdString(l->name),
+				     QString::fromStdString(l->markdown));
 }
 
-void MdfxDock::applyFxFromUi(bool commit_now)
+void MdfxDock::applyFx(const mdfx::FxConfig &fx, bool commit_now)
 {
 	const auto *l = selectedLayer();
 	if (!l)
 		return;
-
-	mdfx::FxConfig fx;
-	fx.has_wavy = fx_wavy_->isChecked();
-	if (fx_rainbow_->isChecked())
-		fx.color_fx = mdfx::ColorFx::Rainbow;
-	else if (fx_aurora_->isChecked())
-		fx.color_fx = mdfx::ColorFx::Aurora;
-	fx.has_pulse = fx_pulse_->isChecked();
-	fx.has_glow = fx_glow_->isChecked();
-
-	fx.speed = static_cast<float>(slider_fx_speed_->value()) / 100.0f;
-	fx.amplitude = static_cast<float>(slider_fx_amp_->value());
-	fx.frequency = static_cast<float>(slider_fx_freq_->value()) / 10.0f;
-	fx.phase = static_cast<float>(slider_fx_phase_->value()) / 100.0f;
-	fx.glow = static_cast<float>(slider_fx_glow_->value()) / 100.0f;
-
-	lbl_fx_speed_->setText(QString::number(fx.speed, 'f', 2));
-	lbl_fx_amp_->setText(QString("%1 px").arg(slider_fx_amp_->value()));
-	lbl_fx_freq_->setText(QString::number(fx.frequency, 'f', 1));
-	lbl_fx_phase_->setText(QString::number(fx.phase, 'f', 2));
-	lbl_fx_glow_->setText(QString::number(fx.glow, 'f', 2));
 
 	std::string md = l->markdown;
 	int line = -1;
-	mdfx::FxConfig dummy;
-	if (!mdfx::find_first_heading_fx(md, line, dummy)) {
+	mdfx::FxConfig current;
+	if (!mdfx::find_first_heading_fx(md, line, current)) {
 		if (!fx.active())
 			return;
-		// Promote first line to ATX heading so toggling an FX card works immediately
-		if (md.empty())
-			md = "# Título";
-		else
-			md = "# " + md;
+		// Effects live on headings: promote the first line so a card works right away
+		md = md.empty() ? std::string("# Título") : "# " + md;
 		line = 0;
 	}
+	// Keep parameters the panel does not show (phase) from the current annotation
+	mdfx::FxConfig merged = fx;
+	merged.phase = current.phase;
 
-	const std::string patched = mdfx::patch_heading_fx(md, line, fx);
+	const std::string patched = mdfx::patch_heading_fx(md, line, merged);
 	if (patched == l->markdown)
 		return;
-
-	mdfx::Composition next = comp_;
-	for (auto &nl : next.layers) {
-		if (nl.id == selected_id_) {
-			nl.markdown = patched;
-			break;
-		}
-	}
-	commitChange(T("Dock.Section.Fx"), next, selected_id_, commit_now ? mdfx::UndoNoMerge : mdfx::UndoMergeFx);
+	mutateSelected(T("Dock.Section.Fx"), commit_now ? mdfx::UndoNoMerge : mdfx::UndoMergeFx,
+		       [&](mdfx::Layer &nl) { nl.markdown = patched; });
 }

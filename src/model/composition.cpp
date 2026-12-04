@@ -245,6 +245,25 @@ Layer make_title_layer(uint32_t canvas_w, uint32_t canvas_h)
 	return l;
 }
 
+Layer make_subtitle_layer(uint32_t canvas_w, uint32_t canvas_h)
+{
+	const double sx = static_cast<double>(canvas_w) / 1920.0;
+	const double sy = static_cast<double>(canvas_h) / 1080.0;
+	Layer l;
+	l.id = generate_layer_id("layer");
+	l.name = "Subtítulo";
+	l.markdown = "## Un subtítulo para tu escena";
+	l.rect = {std::round(260.0 * sx), std::round(340.0 * sy), std::round(1400.0 * sx), std::round(120.0 * sy)};
+	l.style.font_family = "Segoe UI";
+	l.style.font_size = std::clamp(static_cast<int>(std::lround(34.0 * sy)), 14, 256);
+	l.style.font_weight = 700;
+	l.style.italic = false;
+	l.style.foreground = {255, 255, 255, 255};
+	l.style.line_height = 1.2;
+	l.style.align = "center";
+	return l;
+}
+
 Layer make_text_layer(uint32_t canvas_w, uint32_t canvas_h)
 {
 	const double sx = static_cast<double>(canvas_w) / 1920.0;

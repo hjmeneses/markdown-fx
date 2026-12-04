@@ -317,6 +317,8 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	gs_matrix_identity();
 	gs_blend_state_push();
 	gs_enable_blending(false);
+	// gs_technique_end() clears every parameter value: set them again for each pass
+	set_heading_uniforms(ctx->fx_params, h, opacity);
 	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
 	while (gs_effect_loop(ctx->fx_effect, "GlowBlurH"))
 		gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
@@ -333,6 +335,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	gs_matrix_translate3f(dx, dy, 0.0f);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	set_heading_uniforms(ctx->fx_params, h, opacity);
 	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
 	gs_effect_set_texture(ctx->fx_params.glow_blur, blur_tex);
 	while (gs_effect_loop(ctx->fx_effect, "GlowComposite"))

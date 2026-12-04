@@ -1,0 +1,274 @@
+/* Markdown FX dock: dark theme with rounded cards (colors match dock/widgets/card-button.hpp). */
+
+#mdfxDock, #mdfxDock QWidget {
+	color: #e8e9ee;
+}
+
+#mdfxDock {
+	background: #1b1c24;
+}
+
+#mdfxDock QScrollArea, #mdfxDock QScrollArea > QWidget > QWidget {
+	background: transparent;
+}
+
+/* Header row */
+#mdfxHeader {
+	background: #1f2029;
+	border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+}
+
+#mdfxDock QComboBox, #mdfxDock QSpinBox, #mdfxDock QDoubleSpinBox, #mdfxDock QLineEdit {
+	background: #262733;
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: 6px;
+	padding: 4px 8px;
+	min-height: 18px;
+}
+#mdfxDock QComboBox:hover, #mdfxDock QSpinBox:hover, #mdfxDock QDoubleSpinBox:hover, #mdfxDock QLineEdit:hover {
+	border-color: rgba(255, 255, 255, 0.22);
+}
+#mdfxDock QComboBox:focus, #mdfxDock QSpinBox:focus, #mdfxDock QDoubleSpinBox:focus, #mdfxDock QLineEdit:focus {
+	border-color: #8b5cf6;
+}
+
+#mdfxDock QPushButton, #mdfxDock QToolButton {
+	background: #262733;
+	border: 1px solid rgba(255, 255, 255, 0.09);
+	border-radius: 6px;
+	padding: 4px 10px;
+}
+#mdfxDock QPushButton:hover, #mdfxDock QToolButton:hover {
+	background: #2e303e;
+	border-color: rgba(255, 255, 255, 0.25);
+}
+#mdfxDock QPushButton:disabled, #mdfxDock QToolButton:disabled {
+	color: #5e6070;
+}
+#mdfxDock QToolButton:checked {
+	background: rgba(139, 92, 246, 0.22);
+	border-color: #8b5cf6;
+}
+
+#mdfxDock #mdfxPrimaryBtn {
+	background: #8b5cf6;
+	border: none;
+	color: white;
+	font-weight: 600;
+	padding: 5px 14px;
+}
+#mdfxDock #mdfxPrimaryBtn:hover {
+	background: #9d74f8;
+}
+
+/* Side panel tabs (segmented) */
+#mdfxSideTabs {
+	background: #1f2029;
+	border-radius: 8px;
+	padding: 3px;
+}
+#mdfxDock #mdfxSideTab {
+	background: transparent;
+	border: none;
+	border-radius: 6px;
+	padding: 6px 4px;
+	font-weight: 600;
+	color: #9a9cab;
+}
+#mdfxDock #mdfxSideTab:hover {
+	color: #e8e9ee;
+	background: rgba(255, 255, 255, 0.05);
+}
+#mdfxDock #mdfxSideTab:checked {
+	background: #2e303e;
+	color: #ffffff;
+}
+
+/* Text panel */
+#mdfxDock #mdfxAddBtn {
+	background: #262733;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 8px;
+	padding: 8px 12px;
+	text-align: left;
+}
+#mdfxDock #mdfxAddBtn[level="1"] {
+	font-size: 21px;
+	font-weight: 800;
+	padding: 10px 12px;
+}
+#mdfxDock #mdfxAddBtn[level="2"] {
+	font-size: 15px;
+	font-weight: 600;
+}
+#mdfxDock #mdfxAddBtn[level="3"] {
+	font-size: 12px;
+	font-weight: 400;
+}
+#mdfxDock #mdfxAddBtn:hover {
+	background: #2e303e;
+	border-color: rgba(255, 255, 255, 0.28);
+}
+
+#mdfxSectionLabel {
+	color: #9a9cab;
+	font-size: 10px;
+	font-weight: 700;
+	letter-spacing: 1px;
+	padding-top: 2px;
+}
+
+#mdfxHint {
+	color: #9a9cab;
+}
+
+#mdfxSliderBox {
+	background: #22232d;
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	border-radius: 8px;
+}
+#mdfxSliderTitle {
+	font-weight: 700;
+}
+
+/* Contextual bar over the canvas */
+#mdfxContextBar {
+	background: #23242f;
+	border: 1px solid rgba(255, 255, 255, 0.08);
+	border-radius: 8px;
+}
+#mdfxDock #mdfxBarBtn {
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	padding: 4px 7px;
+	min-width: 14px;
+}
+#mdfxDock #mdfxBarBtn:hover {
+	background: rgba(255, 255, 255, 0.06);
+	border-color: rgba(255, 255, 255, 0.14);
+}
+#mdfxDock #mdfxBarBtn:checked {
+	background: rgba(139, 92, 246, 0.22);
+	border-color: #8b5cf6;
+}
+#mdfxDock #mdfxEffectsBtn {
+	font-weight: 600;
+}
+#mdfxDock #mdfxCodeBtn {
+	font-family: "Cascadia Code", Consolas, monospace;
+	color: #9a9cab;
+}
+#mdfxBarDivider {
+	background: rgba(255, 255, 255, 0.10);
+}
+#mdfxDock #mdfxFontPicker {
+	background: transparent;
+	border: 1px solid transparent;
+	border-radius: 6px;
+	padding: 4px 8px;
+	text-align: left;
+	font-size: 13px;
+}
+#mdfxDock #mdfxFontPicker:hover {
+	background: rgba(255, 255, 255, 0.06);
+	border-color: rgba(255, 255, 255, 0.14);
+}
+
+/* Layers panel */
+#mdfxDock QListWidget {
+	background: #1f2029;
+	border: 1px solid rgba(255, 255, 255, 0.07);
+	border-radius: 8px;
+	padding: 4px;
+	outline: none;
+}
+#mdfxDock QListWidget::item {
+	border-radius: 6px;
+	padding: 6px 8px;
+}
+#mdfxDock QListWidget::item:hover {
+	background: rgba(255, 255, 255, 0.05);
+}
+#mdfxDock QListWidget::item:selected {
+	background: rgba(139, 92, 246, 0.25);
+	color: #ffffff;
+}
+
+/* Sliders */
+#mdfxDock QSlider::groove:horizontal {
+	height: 4px;
+	background: #34364a;
+	border-radius: 2px;
+}
+#mdfxDock QSlider::sub-page:horizontal {
+	background: #8b5cf6;
+	border-radius: 2px;
+}
+#mdfxDock QSlider::handle:horizontal {
+	background: #ffffff;
+	width: 14px;
+	height: 14px;
+	margin: -5px 0;
+	border-radius: 7px;
+}
+
+#mdfxDock QSplitter::handle {
+	background: rgba(255, 255, 255, 0.04);
+}
+
+/* Popups: font list and position popover (top-level windows, styled by object name) */
+#mdfxFontPopup, #mdfxPopover {
+	background: #23242f;
+	border: 1px solid rgba(255, 255, 255, 0.14);
+	border-radius: 8px;
+	color: #e8e9ee;
+}
+#mdfxFontPopup QLineEdit, #mdfxPopover QSpinBox, #mdfxPopover QDoubleSpinBox {
+	background: #1b1c24;
+	border: 1px solid rgba(255, 255, 255, 0.10);
+	border-radius: 6px;
+	padding: 4px 8px;
+	color: #e8e9ee;
+}
+#mdfxFontPopup QLineEdit:focus {
+	border-color: #8b5cf6;
+}
+#mdfxFontPopup #mdfxChip {
+	background: #2b2c38;
+	border: 1px solid transparent;
+	border-radius: 11px;
+	padding: 3px 9px;
+	color: #c9cad4;
+}
+#mdfxFontPopup #mdfxChip:hover {
+	border-color: rgba(255, 255, 255, 0.2);
+}
+#mdfxFontPopup #mdfxChip:checked {
+	background: #8b5cf6;
+	color: #ffffff;
+}
+#mdfxFontPopup #mdfxFontList {
+	background: transparent;
+	border: none;
+	color: #e8e9ee;
+	outline: none;
+}
+#mdfxFontPopup #mdfxFontList::item {
+	padding: 5px 6px;
+	border-radius: 6px;
+}
+#mdfxFontPopup #mdfxFontList::item:hover {
+	background: rgba(255, 255, 255, 0.06);
+}
+#mdfxFontPopup #mdfxFontList::item:selected {
+	background: rgba(139, 92, 246, 0.28);
+}
+#mdfxPopover QLabel {
+	color: #c9cad4;
+}
+#mdfxPopover #mdfxSectionLabel {
+	color: #9a9cab;
+	font-size: 10px;
+	font-weight: 700;
+}

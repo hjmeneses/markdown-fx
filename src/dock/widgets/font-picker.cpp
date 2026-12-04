@@ -102,7 +102,7 @@ FontPicker::FontPicker(QWidget *parent) : QToolButton(parent)
 	setCursor(Qt::PointingHandCursor);
 	setToolButtonStyle(Qt::ToolButtonTextOnly);
 	setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-	setMinimumWidth(140);
+	setMinimumWidth(110);
 	connect(this, &QToolButton::clicked, this, &FontPicker::openPopup);
 
 	if (auto *fm = FontManager::instance()) {

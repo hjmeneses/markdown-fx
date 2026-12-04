@@ -27,27 +27,33 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QUndoStack>
 #include <QWidget>
 
+#include <array>
+#include <functional>
 #include <string>
+#include <vector>
 
 class QCheckBox;
 class QComboBox;
-class QDoubleSpinBox;
+class QGridLayout;
 class QLabel;
-class QLineEdit;
 class QListWidget;
-class QPlainTextEdit;
 class QPushButton;
-class QSlider;
-class QSpinBox;
+class QSplitter;
+class QStackedWidget;
 class QToolButton;
 
 class ObsPreviewWidget;
 
 namespace mdfx {
 class CanvasView;
-class FontPicker;
-}
+class ContextToolbar;
+class EffectsPanel;
+class MarkdownEditor;
+class TextPanel;
+struct TextTemplate;
+} // namespace mdfx
 
+// Canva-style text module: side panel (Text · Effects · Layers) + contextual bar over the canvas.
 class MdfxDock : public QWidget {
 	Q_OBJECT
 
@@ -60,10 +66,18 @@ public slots:
 	void refreshSources();
 	void onExternalSourceUpdated(quintptr srcPtr);
 
+protected:
+	void resizeEvent(QResizeEvent *event) override;
+
 private:
+	enum SideTab { TabText = 0, TabEffects, TabLayers, TabCount };
+
 	void buildUi();
+	QWidget *buildLayersPage(QWidget *parent);
 	void connectSignals();
 	void applyStylesheet();
+	void updateResponsiveLayout();
+	void showSideTab(int tab);
 
 	// Source management
 	void selectSourceByName(const std::string &name);
@@ -78,22 +92,25 @@ private:
 	void applyState(const mdfx::Composition &comp, const std::string &selected_id, bool push_to_obs = true);
 	void commitChange(const QString &label, const mdfx::Composition &next, const std::string &next_selected,
 			  int merge_id = -1);
+	// Copies the composition, lets `fn` edit the selected layer and commits it as one undo step.
+	void mutateSelected(const QString &label, int merge_id, const std::function<void(mdfx::Layer &)> &fn);
 
 	// UI synchronization
 	void syncAllUi();
 	void syncLayerList();
-	void syncInspector();
-	void updateColorButton(const mdfx::RgbaColor &c);
-	void updateFxControlsFromMarkdown(const std::string &markdown);
-	void applyFxFromUi(bool commit_now);
+	void syncSelectionUi();
+	void applyFx(const mdfx::FxConfig &fx, bool commit_now);
 
 	// Layer actions
 	void addLayer(mdfx::Layer layer, const QString &undo_label);
+	void insertTemplate(const mdfx::TextTemplate *tpl);
+	void requestFonts(const std::vector<mdfx::Layer> &layers);
 	void duplicateSelectedLayer();
 	void deleteSelectedLayer();
 	void moveSelectedLayer(int delta);
 	void toggleSelectedVisible();
 	void toggleSelectedLocked();
+	void openMarkdownEditor();
 
 	// OBS callbacks
 	static void onFrontendEvent(enum obs_frontend_event event, void *data);
@@ -104,6 +121,7 @@ private:
 	bool alive_ = true;
 	bool updating_ui_ = false;
 	bool self_updating_obs_ = false;
+	bool narrow_ = false;
 	OBSWeakSource active_source_;
 	std::string active_source_name_;
 	std::string last_pushed_json_;
@@ -112,21 +130,28 @@ private:
 	QUndoStack *undo_stack_ = nullptr;
 	QTimer refresh_timer_;
 
-	// Top bar
+	// Header
+	QGridLayout *header_grid_ = nullptr;
+	QWidget *header_a_ = nullptr;
+	QWidget *header_b_ = nullptr;
 	QComboBox *source_combo_ = nullptr;
 	QPushButton *btn_new_source_ = nullptr;
-	QPushButton *btn_add_title_ = nullptr;
-	QPushButton *btn_add_text_ = nullptr;
-	QPushButton *btn_add_table_ = nullptr;
 	QToolButton *btn_undo_ = nullptr;
 	QToolButton *btn_redo_ = nullptr;
 	QCheckBox *chk_live_ = nullptr;
 	QPushButton *btn_apply_ = nullptr;
 	QToolButton *btn_gpu_preview_ = nullptr;
 
-	// Center workspace
-	ObsPreviewWidget *gpu_preview_ = nullptr;
-	mdfx::CanvasView *canvas_view_ = nullptr;
+	// Side panel
+	QSplitter *main_split_ = nullptr;
+	QWidget *side_panel_ = nullptr;
+	QWidget *workspace_ = nullptr;
+	std::array<QToolButton *, TabCount> side_tabs_{};
+	QStackedWidget *side_stack_ = nullptr;
+	mdfx::TextPanel *text_panel_ = nullptr;
+	mdfx::EffectsPanel *effects_panel_ = nullptr;
+
+	// Layers page
 	QListWidget *layer_list_ = nullptr;
 	QToolButton *btn_layer_up_ = nullptr;
 	QToolButton *btn_layer_down_ = nullptr;
@@ -135,42 +160,10 @@ private:
 	QToolButton *btn_layer_dup_ = nullptr;
 	QToolButton *btn_layer_del_ = nullptr;
 
-	// Right inspector
-	QWidget *inspector_body_ = nullptr;
-	QLineEdit *edit_name_ = nullptr;
-	QPlainTextEdit *edit_markdown_ = nullptr;
-	QSpinBox *spin_x_ = nullptr;
-	QSpinBox *spin_y_ = nullptr;
-	QSpinBox *spin_w_ = nullptr;
-	QSpinBox *spin_h_ = nullptr;
-	QSlider *slider_opacity_ = nullptr;
-	QLabel *lbl_opacity_ = nullptr;
-
-	mdfx::FontPicker *font_combo_ = nullptr;
-	QSpinBox *spin_font_size_ = nullptr;
-	QComboBox *combo_weight_ = nullptr;
-	QToolButton *btn_italic_ = nullptr;
-	QPushButton *btn_color_ = nullptr;
-	QDoubleSpinBox *spin_line_height_ = nullptr;
-	QToolButton *btn_align_left_ = nullptr;
-	QToolButton *btn_align_center_ = nullptr;
-	QToolButton *btn_align_right_ = nullptr;
-
-	// FX cards & sliders
-	QToolButton *fx_wavy_ = nullptr;
-	QToolButton *fx_rainbow_ = nullptr;
-	QToolButton *fx_aurora_ = nullptr;
-	QToolButton *fx_pulse_ = nullptr;
-	QToolButton *fx_glow_ = nullptr;
-
-	QSlider *slider_fx_speed_ = nullptr;
-	QLabel *lbl_fx_speed_ = nullptr;
-	QSlider *slider_fx_amp_ = nullptr;
-	QLabel *lbl_fx_amp_ = nullptr;
-	QSlider *slider_fx_freq_ = nullptr;
-	QLabel *lbl_fx_freq_ = nullptr;
-	QSlider *slider_fx_phase_ = nullptr;
-	QLabel *lbl_fx_phase_ = nullptr;
-	QSlider *slider_fx_glow_ = nullptr;
-	QLabel *lbl_fx_glow_ = nullptr;
+	// Workspace
+	mdfx::ContextToolbar *context_bar_ = nullptr;
+	QLabel *empty_hint_ = nullptr;
+	ObsPreviewWidget *gpu_preview_ = nullptr;
+	mdfx::CanvasView *canvas_view_ = nullptr;
+	mdfx::MarkdownEditor *md_editor_ = nullptr;
 };

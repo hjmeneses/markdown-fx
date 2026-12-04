@@ -86,6 +86,7 @@ bool effective_locked(const Composition &comp, const Layer &layer);
 Composition default_composition(uint32_t width = 1920, uint32_t height = 1080);
 
 Layer make_title_layer(uint32_t canvas_w, uint32_t canvas_h);
+Layer make_subtitle_layer(uint32_t canvas_w, uint32_t canvas_h);
 Layer make_text_layer(uint32_t canvas_w, uint32_t canvas_h);
 Layer make_table_layer(uint32_t canvas_w, uint32_t canvas_h);
 

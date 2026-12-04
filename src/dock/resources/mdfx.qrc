@@ -1,0 +1,6 @@
+<!DOCTYPE RCC>
+<RCC version="1.0">
+  <qresource prefix="/mdfx">
+    <file alias="dock.qss">dock.qss</file>
+  </qresource>
+</RCC>
