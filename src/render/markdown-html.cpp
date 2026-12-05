@@ -356,7 +356,10 @@ MarkdownDocument build_markdown_html(const std::string &markdown, const LayerSty
 	    << ".mdfx-layer pre{margin:0.5em 0;padding:10px 14px;background-color:rgba(0,0,0,0.40);"
 	    << "border-radius:6px;white-space:pre-wrap;}\n"
 	    << ".mdfx-layer pre code{background-color:transparent;padding:0;border-radius:0;}\n"
-	    << ".mdfx-layer table{border-collapse:collapse;margin:0.5em 0;}\n"
+	    // litehtml's master.css sets table{font-size:medium;font-weight:normal;font-style:normal} (the
+	    // quirks-mode rule of old browsers): without inherit, tables ignore the layer's text size
+	    << ".mdfx-layer table{border-collapse:collapse;margin:0.5em 0;"
+	    << "font-size:inherit;font-weight:inherit;font-style:inherit;}\n"
 	    << ".mdfx-layer th,.mdfx-layer td{padding:6px 14px;border-bottom:1px solid rgba(255,255,255,0.35);}\n"
 	    << ".mdfx-layer th{font-weight:700;border-bottom:2px solid rgba(255,255,255,0.55);}\n"
 	    << ".mdfx-layer hr{border:0;border-top:2px solid rgba(255,255,255,0.45);margin:0.8em 0;}\n"
