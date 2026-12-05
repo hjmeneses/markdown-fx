@@ -368,11 +368,12 @@ float flare_length_px(int heading_height)
 
 float trace_glow_sigma(int heading_height)
 {
-	return std::clamp(0.08f * static_cast<float>(heading_height), 5.0f, 20.0f);
+	// Same ratio for every size (big headings reach the cap): a fixed floor would fill the counters of small text
+	return std::clamp(0.06f * static_cast<float>(heading_height), 2.0f, 20.0f);
 }
 
 float trace_line_width(int heading_height)
 {
-	return std::clamp(0.025f * static_cast<float>(heading_height), 2.0f, 6.0f);
+	return std::clamp(0.018f * static_cast<float>(heading_height), 1.25f, 6.0f);
 }
 } // namespace mdfx

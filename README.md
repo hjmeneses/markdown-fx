@@ -4,6 +4,8 @@
 
 Fuente nativa para **OBS Studio** (C++ y Qt) que dibuja Markdown con estilo y anima los títulos en la GPU: ondas, glitch, arcoíris, neón, contorno, eco, píldora y más. Se edita desde un dock estilo Canva, con plantillas, Google Fonts bajo demanda y tarjetas de efectos.
 
+![Una escena hecha con Markdown FX: título con ondas y aurora, lista con luz por el contorno, tabla con neón y destello, insignia EN VIVO](docs/images/escena.webp)
+
 *[English below](#english)*
 
 ## Qué hace
@@ -15,6 +17,10 @@ Fuente nativa para **OBS Studio** (C++ y Qt) que dibuja Markdown con estilo y an
 - **16 efectos de GPU** para los títulos, combinables (hasta 6 por título).
 
 ## Efectos
+
+![Los 16 efectos, cada uno aplicado a su propio nombre](docs/images/efectos.webp)
+
+![Los efectos animados: wavy, rainbow, aurora, glitch, pulse y trace](docs/images/animados.webp)
 
 Se aplican desde el panel **Efectos** o escribiéndolos al final de un título:
 
@@ -47,16 +53,30 @@ Se escriben en el orden de la cadena: geometría (`wavy` o `glitch`) → color (
 
 `glass` y `crystal` leen la escena donde está la fuente, sin la fuente, igual que [Live Glass](https://github.com/hjmeneses/live-glass): siguen a la fuente si la mueves, escalas, rotas o recortas. Cuestan dibujar la escena una vez más por cuadro (una vez por fuente, no por título). Lo que hay debajo dentro de la misma fuente (otras capas) no se ve a través del vidrio. Donde no hay escena detrás (la vista previa del dock, un proyector de la fuente sola) se dibuja un vidrio aproximado.
 
+## Ejemplos
+
+En [`examples/`](examples/) hay Markdown listo para pegar en una capa (inicio de stream, agenda, tabla de estado, insignia EN VIVO) y la composición completa de la captura de arriba.
+
 ## Instalación
 
-Por ahora no hay builds publicados. Para compilarlo, igual que la [plantilla oficial de plugins de OBS](https://github.com/obsproject/obs-plugintemplate), con Qt:
+Descarga la versión más reciente en [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest):
+
+- **Windows:** con OBS cerrado, descomprime `markdown-fx-*-windows-x64.zip` en `C:\ProgramData\obs-studio\plugins\` (queda `C:\ProgramData\obs-studio\plugins\markdown-fx\bin` y `\data`).
+- **macOS:** instala `markdown-fx-*-macos-universal.pkg`.
+- **Linux (Ubuntu):** `sudo apt install ./markdown-fx-*-x86_64-linux-gnu.deb`.
+
+Abre OBS, agrega una fuente **Markdown FX** y activa el dock en **Paneles → Markdown FX**.
+
+### Compilar
+
+Igual que la [plantilla oficial de plugins de OBS](https://github.com/obsproject/obs-plugintemplate), con Qt:
 
 ```powershell
 cmake --preset windows-x64
 cmake --build build_x64 --config RelWithDebInfo
 ```
 
-Con OBS cerrado, copia `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` a `C:\ProgramData\obs-studio\plugins\markdown-fx\bin\64bit\` y el contenido de `build_x64\rundir\RelWithDebInfo\markdown-fx\` a `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`. Abre OBS, agrega una fuente **Markdown FX** y activa el dock en **Paneles → Markdown FX**.
+Para instalar lo compilado, con OBS cerrado copia `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` a `C:\ProgramData\obs-studio\plugins\markdown-fx\bin\64bit\` y el contenido de `build_x64\rundir\RelWithDebInfo\markdown-fx\` a `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
 
 ## Plataformas
 
@@ -83,7 +103,7 @@ A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and anima
 - **Google Fonts:** a catalog of ~60 families. A family is downloaded the first time you pick it and cached in the plugin's config folder; nothing is installed system-wide.
 - **16 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `flare`, `trace`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `flare`, `trail`, `bg=#RRGGBB[AA]`. `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → flare → trace → lift → backdrop); the dock warns about anything it cannot apply.
 
-**Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. There are no published builds yet.
+**Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. Ready-made builds for Windows (`.zip`, unzip into `C:\ProgramData\obs-studio\plugins\`), macOS (`.pkg`) and Ubuntu (`.deb`) are on the [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest) page. Ready-to-paste examples are in [`examples/`](examples/).
 
 **Platforms:** Windows renders with Direct2D/DirectWrite and downloads fonts with WinHTTP. macOS and Linux render with QPainter and download with libcurl; they are built in CI, and on Linux (Ubuntu 26.04) rendering and font downloads were tested outside OBS, but they still need a try inside OBS on Linux and on a Mac. Pick the renderer at build time with `-DMDFX_RENDERER=d2d` or `qt` (`qt` also works on Windows).
 
