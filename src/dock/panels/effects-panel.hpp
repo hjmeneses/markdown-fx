@@ -50,6 +50,8 @@ public:
 		Echo,
 		Glow,
 		Neon,
+		Flare,
+		Trace,
 		Lift,
 		Pill,
 		Glass,
@@ -89,7 +91,8 @@ private:
 	QLabel *hint_ = nullptr;
 	QLabel *focus_title_ = nullptr;
 	QWidget *sliders_box_ = nullptr;
-	SliderRow amp_, freq_, speed_, glow_, glitch_, stroke_, echo_, shadow_, bg_alpha_, blur_, refraction_;
+	SliderRow amp_, freq_, speed_, glow_, glitch_, stroke_, echo_, shadow_, bg_alpha_, blur_, refraction_, flare_,
+		trail_;
 	QWidget *bg_row_ = nullptr;
 	ColorSwatch *bg_swatch_ = nullptr;
 };

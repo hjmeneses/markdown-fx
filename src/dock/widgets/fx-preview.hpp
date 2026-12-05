@@ -42,6 +42,8 @@ struct StyledText {
 	bool hollow = false;
 	bool echo = false;
 	bool neon = false;
+	bool flare = false;
+	bool trace = false;
 	bool lift = false;
 	BackdropFx backdrop = BackdropFx::None;
 	QColor backdrop_color = QColor(139, 92, 246);

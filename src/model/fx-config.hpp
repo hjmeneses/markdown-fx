@@ -48,8 +48,10 @@ enum class BackdropFx : int {
 //   rank 3 pulse
 //   rank 4 echo      (trailing copies)
 //   rank 5 light:    glow | neon
-//   rank 6 lift      (floating soft shadow)
-//   rank 7 backdrop: pill | glass | squircle
+//   rank 6 flare     (anamorphic streak, from jjanamorphic-lens)
+//   rank 7 trace     (light running along every outline, from light-trace)
+//   rank 8 lift      (floating soft shadow)
+//   rank 9 backdrop: pill | glass | squircle
 // At most kMaxFxEffects per heading.
 constexpr int kMaxFxEffects = 6;
 
@@ -62,6 +64,8 @@ struct FxConfig {
 	bool has_echo = false;
 	bool has_glow = false;
 	bool has_neon = false;
+	bool has_flare = false;
+	bool has_trace = false;
 	bool has_lift = false;
 	BackdropFx backdrop = BackdropFx::None;
 
@@ -77,28 +81,30 @@ struct FxConfig {
 	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass / squircle tint
 	float blur = 10.0f;        // [0, 40] scene px, glass and crystal
 	float refraction = 40.0f;  // [-100, 100] scene px bent at the bevel, glass and crystal
+	float flare = 0.6f;        // [0, 1] strength of the anamorphic streak
+	float trail = 0.3f;        // [0.05, 1] lit fraction of each outline behind the traced light
 
 	bool active() const
 	{
 		return has_wavy || has_glitch || color_fx != ColorFx::None || has_hollow || has_pulse || has_echo ||
-		       has_glow || has_neon || has_lift || backdrop != BackdropFx::None;
+		       has_glow || has_neon || has_flare || has_trace || has_lift || backdrop != BackdropFx::None;
 	}
 	int count() const
 	{
 		return int(has_wavy) + int(has_glitch) + int(color_fx != ColorFx::None) + int(has_hollow) +
-		       int(has_pulse) + int(has_echo) + int(has_glow) + int(has_neon) + int(has_lift) +
-		       int(backdrop != BackdropFx::None);
+		       int(has_pulse) + int(has_echo) + int(has_glow) + int(has_neon) + int(has_flare) +
+		       int(has_trace) + int(has_lift) + int(backdrop != BackdropFx::None);
 	}
 	bool animated() const
 	{
 		return has_wavy || has_glitch || color_fx == ColorFx::Rainbow || color_fx == ColorFx::Aurora ||
-		       has_pulse;
+		       has_pulse || has_trace;
 	}
 	// Needs the offscreen passes (blur / composite) instead of a single direct draw
 	bool needs_composite() const
 	{
 		return ((has_glow || has_neon) && glow > 0.0f) || has_lift || has_echo ||
-		       backdrop != BackdropFx::None || color_fx == ColorFx::Crystal;
+		       backdrop != BackdropFx::None || color_fx == ColorFx::Crystal || (has_flare && flare > 0.0f);
 	}
 	// Reads the scene under the source (glass panel or crystal letters)
 	bool needs_scene() const { return color_fx == ColorFx::Crystal || backdrop == BackdropFx::Glass; }
@@ -126,7 +132,14 @@ std::vector<std::string> fx_chain_names(const FxConfig &cfg);
 // Formats a validated FxConfig back into `{fx=...}`, omitting default parameter values.
 std::string format_fx_annotation(const FxConfig &cfg);
 
-// Computes pixel padding needed around a heading box so no effect clips.
+// Computes pixel padding needed around a heading box so no effect clips (top and bottom).
 int compute_fx_padding(const FxConfig &cfg, int heading_width, int heading_height);
+// Same on the left and right: at least compute_fx_padding, more for the flare streak.
+int compute_fx_padding_x(const FxConfig &cfg, int heading_width, int heading_height);
+
+// Sizes that scale with the heading box height (px), shared by the padding and the GPU passes
+float flare_length_px(int heading_height);  // falloff length of the flare streak
+float trace_glow_sigma(int heading_height); // blur of the traced light's glow
+float trace_line_width(int heading_height); // core line of the traced light
 
 } // namespace mdfx

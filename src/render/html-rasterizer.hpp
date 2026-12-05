@@ -53,6 +53,13 @@ struct HeadingSurface {
 	uint8_t ink_r = 255, ink_g = 255, ink_b = 255;
 	FxConfig fx;
 	RenderedBitmap bitmap;
+
+	// trace: every glyph outline as a ribbon (light-trace build_ribbons), two vertices per contour
+	// point. trace_xy = x, y in bitmap px; trace_t = (position along the outline 0..1, signed
+	// distance to it px, outline length px, outline index); strips = (first vertex, vertex count).
+	std::vector<float> trace_xy;
+	std::vector<float> trace_t;
+	std::vector<std::pair<uint32_t, uint32_t>> trace_strips;
 };
 
 struct LayeredRenderOutput {

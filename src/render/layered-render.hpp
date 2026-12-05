@@ -39,4 +39,7 @@ bool render_layered_document(litehtml::document_container &container, const Mark
 // Tight ink bounds and alpha-weighted average straight color of a premultiplied BGRA heading bitmap.
 void measure_ink(HeadingSurface &surf);
 
+// trace: outlines of the glyphs in surf.bitmap as ribbons (fills trace_xy, trace_t, trace_strips).
+void trace_outlines(HeadingSurface &surf);
+
 } // namespace mdfx

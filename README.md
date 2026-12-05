@@ -12,7 +12,7 @@ Fuente nativa para **OBS Studio** (C++ y Qt) que dibuja Markdown con estilo y an
 - **Capas:** una fuente puede tener varias capas de Markdown, cada una con su posición, fuente, tamaño, color y opacidad, y agruparlas.
 - **Dock estilo Canva:** barra contextual (fuente, tamaño, negrita, color, alineación, posición), panel **Texto** con plantillas listas (título animado, tercio inferior, neón, empezamos, cita, tabla de estado, lista del día…), panel **Efectos** con tarjetas y panel **Capas**. El Markdown crudo queda escondido hasta que lo abres. Deshacer y rehacer en todo.
 - **Google Fonts:** un catálogo de ~60 familias por categoría. La primera vez que eliges una se descarga sola y queda guardada en la carpeta de configuración del plugin; no se instala nada en el sistema.
-- **14 efectos de GPU** para los títulos, combinables (hasta 6 por título).
+- **16 efectos de GPU** para los títulos, combinables (hasta 6 por título).
 
 ## Efectos
 
@@ -36,12 +36,14 @@ Se aplican desde el panel **Efectos** o escribiéndolos al final de un título:
 | `echo` | Copias desfasadas detrás | `echo` (0–64 px) |
 | `glow` | Resplandor | `glow` (0–1) |
 | `neon` | Tubo de neón con el color del texto | `glow` (0–1) |
+| `flare` | Destello anamórfico: una raya de luz que cruza a la altura de las letras (de [JJAnamorphic Lens](https://github.com/hjmeneses/jjanamorphic-lens)) | `flare` (0–1) |
+| `trace` | Una luz que recorre el contorno de cada letra y sus huecos, con resplandor del color del texto (de [Light Trace](https://github.com/hjmeneses/light-trace)) | `trail` (0.05–1), `speed` |
 | `lift` | Sombra flotante debajo | `shadow` (0–1) |
 | `pill` | Fondo de píldora ajustado al texto | `bg=#RRGGBB[AA]` |
 | `glass` | Placa de vidrio que desenfoca y refracta lo que hay detrás | `bg=#RRGGBB[AA]` (tinte), `blur`, `refraction` |
 | `squircle` | Fondo con esquinas de superelipse (squircle) | `bg=#RRGGBB[AA]` |
 
-Se escriben en el orden de la cadena: geometría (`wavy` o `glitch`) → color (`rainbow`, `aurora` o `crystal`) → `hollow` → `pulse` → `echo` → luz (`glow` o `neon`) → `lift` → fondo (`pill`, `glass` o `squircle`). De cada grupo entre paréntesis va uno solo. Si algo no cuadra, el dock lo avisa.
+Se escriben en el orden de la cadena: geometría (`wavy` o `glitch`) → color (`rainbow`, `aurora` o `crystal`) → `hollow` → `pulse` → `echo` → luz (`glow` o `neon`) → `flare` → `trace` → `lift` → fondo (`pill`, `glass` o `squircle`). De cada grupo entre paréntesis va uno solo. Si algo no cuadra, el dock lo avisa.
 
 `glass` y `crystal` leen la escena donde está la fuente, sin la fuente, igual que [Live Glass](https://github.com/hjmeneses/live-glass): siguen a la fuente si la mueves, escalas, rotas o recortas. Cuestan dibujar la escena una vez más por cuadro (una vez por fuente, no por título). Lo que hay debajo dentro de la misma fuente (otras capas) no se ve a través del vidrio. Donde no hay escena detrás (la vista previa del dock, un proyector de la fuente sola) se dibuja un vidrio aproximado.
 
@@ -79,7 +81,7 @@ A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and anima
 - **Markdown FX source:** GFM Markdown parsed with MD4C and laid out with litehtml on a background thread; no Browser Source or CEF. Several Markdown layers per source, each with its own position, font, size, colour and opacity, and groups.
 - **Canva-style dock:** contextual toolbar, a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards and a **Layers** panel. The raw Markdown stays hidden until you open it. Full undo/redo.
 - **Google Fonts:** a catalog of ~60 families. A family is downloaded the first time you pick it and cached in the plugin's config folder; nothing is installed system-wide.
-- **14 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `bg=#RRGGBB[AA]`. `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → lift → backdrop); the dock warns about anything it cannot apply.
+- **16 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `flare`, `trace`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `flare`, `trail`, `bg=#RRGGBB[AA]`. `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → flare → trace → lift → backdrop); the dock warns about anything it cannot apply.
 
 **Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. There are no published builds yet.
 

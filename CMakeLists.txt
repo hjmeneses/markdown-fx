@@ -129,6 +129,8 @@ target_sources(
     src/render/markdown-html.hpp
     src/render/markdown-html.cpp
     src/render/html-rasterizer.hpp
+    src/render/contours.h
+    src/render/contours.c
     src/render/layered-render.hpp
     src/render/layered-render.cpp
     src/render/render-worker.hpp

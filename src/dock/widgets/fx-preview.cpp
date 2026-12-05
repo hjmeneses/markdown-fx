@@ -219,6 +219,21 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 		}
 	}
 
+	if (st.flare) {
+		// Anamorphic streak through the middle of the letters, fading toward the sides
+		const double cy = pb.center().y();
+		const double half = std::max(pb.width() * 1.2, unit * 2.0);
+		QLinearGradient g(pb.center().x() - half, cy, pb.center().x() + half, cy);
+		g.setColorAt(0.0, QColor(115, 184, 255, 0));
+		g.setColorAt(0.5, QColor(170, 215, 255, 230));
+		g.setColorAt(1.0, QColor(115, 184, 255, 0));
+		const double th = std::max(1.0, unit * 0.05);
+		p.fillRect(QRectF(pb.center().x() - half, cy - th / 2, half * 2, th), g);
+		QLinearGradient soft = g;
+		soft.setColorAt(0.5, QColor(115, 184, 255, 70));
+		p.fillRect(QRectF(pb.center().x() - half, cy - th * 2.5, half * 2, th * 5), soft);
+	}
+
 	if (st.glitch) {
 		const double d = unit * 0.05;
 		p.save();
@@ -250,6 +265,21 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 	}
 	if (st.color == ColorFx::Crystal)
 		p.strokePath(placed, QPen(QColor(255, 255, 255, 200), std::max(1.0, unit * 0.025)));
+	if (st.trace) {
+		// A stretch of each outline lit, with a warm glow: the light running along the letters
+		QPainterPathStroker stroker;
+		stroker.setWidth(std::max(1.0, unit * 0.03));
+		const QPainterPath outline = stroker.createStroke(placed);
+		QRectF lit = pb;
+		lit.setRight(pb.left() + pb.width() * 0.55);
+		QPainterPath clip;
+		clip.addRect(lit);
+		const QPainterPath seg = outline.intersected(clip);
+		for (int i = 4; i >= 1; --i)
+			p.strokePath(seg, QPen(QColor(255, 176, 59, 40), i * std::max(1.5, unit * 0.03), Qt::SolidLine,
+					       Qt::RoundCap, Qt::RoundJoin));
+		p.fillPath(seg, QColor(255, 255, 255));
+	}
 	p.restore();
 	return pb;
 }

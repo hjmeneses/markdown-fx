@@ -89,6 +89,11 @@ struct FxEffectParams {
 	gs_eparam_t *glass_live = nullptr;
 	gs_eparam_t *glass_blur = nullptr;
 	gs_eparam_t *glass_refraction = nullptr;
+	gs_eparam_t *flare_tex = nullptr;
+	gs_eparam_t *flare_amount = nullptr;
+	gs_eparam_t *flare_texel = nullptr;
+	gs_eparam_t *flare_step = nullptr;
+	gs_eparam_t *flare_len = nullptr;
 };
 
 // What the glass of this frame refracts (see MdfxSource::scene_rt)
@@ -122,7 +127,39 @@ struct GpuHeading {
 
 	gs_texrender_t *rt_fx = nullptr;
 	gs_texrender_t *rt_blur = nullptr;
+
+	// flare: half-size ping-pong targets of the streak, and the result for this frame's composite
+	gs_texrender_t *rt_flare[2] = {nullptr, nullptr};
+	gs_texture_t *flare_frame = nullptr;
+
+	// trace: ribbons of the glyph outlines (built by the render worker) and the targets of the
+	// light: core, then horizontal and vertical blur of its glow
+	gs_vertbuffer_t *trace_vb = nullptr;
+	std::vector<std::pair<uint32_t, uint32_t>> trace_strips;
+	gs_texrender_t *rt_trace_core = nullptr;
+	gs_texrender_t *rt_trace_a = nullptr;
+	gs_texrender_t *rt_trace_b = nullptr;
 };
+
+void destroy_texrender(gs_texrender_t *&rt)
+{
+	if (rt) {
+		gs_texrender_destroy(rt);
+		rt = nullptr;
+	}
+}
+
+void destroy_trace(GpuHeading &h)
+{
+	if (h.trace_vb) {
+		gs_vertexbuffer_destroy(h.trace_vb);
+		h.trace_vb = nullptr;
+	}
+	h.trace_strips.clear();
+	destroy_texrender(h.rt_trace_core);
+	destroy_texrender(h.rt_trace_a);
+	destroy_texrender(h.rt_trace_b);
+}
 
 void destroy_gpu_heading(GpuHeading &h)
 {
@@ -138,8 +175,37 @@ void destroy_gpu_heading(GpuHeading &h)
 		gs_texrender_destroy(h.rt_blur);
 		h.rt_blur = nullptr;
 	}
+	destroy_texrender(h.rt_flare[0]);
+	destroy_texrender(h.rt_flare[1]);
+	h.flare_frame = nullptr;
+	destroy_trace(h);
 	h.tex_width = 0;
 	h.tex_height = 0;
+}
+
+// trace: vertex buffer of the ribbons the render worker built for this heading
+void upload_trace(GpuHeading &h, const HeadingSurface &src)
+{
+	destroy_trace(h);
+	const size_t n = src.trace_xy.size() / 2;
+	if (!src.fx.has_trace || n == 0 || src.trace_t.size() != n * 4 || src.trace_strips.empty())
+		return;
+	gs_vb_data *vbd = gs_vbdata_create();
+	vbd->num = n;
+	vbd->points = static_cast<vec3 *>(bmalloc(sizeof(vec3) * n));
+	vbd->num_tex = 1;
+	vbd->tvarray = static_cast<gs_tvertarray *>(bzalloc(sizeof(gs_tvertarray)));
+	vbd->tvarray[0].width = 4;
+	vbd->tvarray[0].array = bmalloc(sizeof(vec4) * n);
+	auto *tv = static_cast<vec4 *>(vbd->tvarray[0].array);
+	for (size_t i = 0; i < n; ++i) {
+		vec3_set(&vbd->points[i], src.trace_xy[i * 2], src.trace_xy[i * 2 + 1], 0.0f);
+		vec4_set(&tv[i], src.trace_t[i * 4], src.trace_t[i * 4 + 1], src.trace_t[i * 4 + 2],
+			 src.trace_t[i * 4 + 3]);
+	}
+	h.trace_vb = gs_vertexbuffer_create(vbd, 0);
+	if (h.trace_vb)
+		h.trace_strips = src.trace_strips;
 }
 
 struct GpuLayer {
@@ -203,6 +269,7 @@ struct MdfxSource {
 
 	// GPU resources (accessed exclusively on OBS graphics thread)
 	gs_effect_t *fx_effect = nullptr;
+	gs_effect_t *trace_effect = nullptr;
 	FxEffectParams fx_params;
 	std::unordered_map<std::string, GpuLayer> gpu_layers;
 
@@ -278,6 +345,23 @@ void load_fx_effect(MdfxSource *ctx)
 	ctx->fx_params.glass_live = param("glass_live");
 	ctx->fx_params.glass_blur = param("glass_blur");
 	ctx->fx_params.glass_refraction = param("glass_refraction");
+	ctx->fx_params.flare_tex = param("flare_tex");
+	ctx->fx_params.flare_amount = param("flare_amount");
+	ctx->fx_params.flare_texel = param("flare_texel");
+	ctx->fx_params.flare_step = param("flare_step");
+	ctx->fx_params.flare_len = param("flare_len");
+
+	// trace: light-trace's own shader (Ribbon, Blur, Composite)
+	char *trace_path = obs_module_file("effects/mdfx_trace.effect");
+	if (trace_path) {
+		char *terr = nullptr;
+		ctx->trace_effect = gs_effect_create_from_file(trace_path, &terr);
+		if (!ctx->trace_effect)
+			obs_log(LOG_ERROR, "Failed to compile effects/mdfx_trace.effect: %s",
+				terr ? terr : "(unknown error)");
+		bfree(terr);
+		bfree(trace_path);
+	}
 }
 
 // ------------------------------------------------------------------- live glass: where the source is
@@ -523,10 +607,191 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 	gs_effect_set_float(p.glass_live, (g.live && fx.needs_scene()) ? 1.0f : 0.0f);
 	gs_effect_set_float(p.glass_blur, fx.blur);
 	gs_effect_set_float(p.glass_refraction, fx.refraction);
+
+	// Flare: the streak of this frame, or the heading texture as a stand-in when off (see scene_bg)
+	gs_effect_set_texture(p.flare_tex, h.flare_frame ? h.flare_frame : h.texture);
+	gs_effect_set_float(p.flare_amount, (fx.has_flare && h.flare_frame) ? fx.flare : 0.0f);
+	vec2_set(&v, 1.0f / tw, 1.0f / th);
+	gs_effect_set_vec2(p.flare_texel, &v);
+	gs_effect_set_float(p.flare_step, 1.0f);
+	gs_effect_set_float(p.flare_len, 1.0f);
 }
+
+// flare: half-size bright copy of pass 1, then five streak passes (steps 1, 3, 9, 27, 81) that
+// ping-pong between rt_flare[0] and [1]. Returns the streak, or nullptr.
+gs_texture_t *render_flare(MdfxSource *ctx, GpuHeading &h, gs_texture_t *fx_tex, float opacity, float dx, float dy)
+{
+	const uint32_t sw = std::max(1u, h.tex_width / 2);
+	const uint32_t sh = std::max(1u, h.tex_height / 2);
+	const float len = flare_length_px(h.content_h) * 0.5f; // in half-size texels
+
+	auto pass = [&](gs_texrender_t *&rt, gs_texture_t *src, float src_w, float src_h, const char *tech,
+			float step) -> gs_texture_t * {
+		if (!rt)
+			rt = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
+		if (!rt || !src)
+			return nullptr;
+		gs_texrender_reset(rt);
+		if (!gs_texrender_begin(rt, sw, sh))
+			return nullptr;
+		vec4 clear_col;
+		vec4_zero(&clear_col);
+		gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+		gs_ortho(0.0f, static_cast<float>(sw), 0.0f, static_cast<float>(sh), -100.0f, 100.0f);
+		gs_matrix_push();
+		gs_matrix_identity();
+		gs_blend_state_push();
+		gs_enable_blending(false);
+		set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
+		gs_effect_set_texture(ctx->fx_params.image, src);
+		vec2 texel;
+		vec2_set(&texel, 1.0f / src_w, 1.0f / src_h);
+		gs_effect_set_vec2(ctx->fx_params.flare_texel, &texel);
+		gs_effect_set_float(ctx->fx_params.flare_step, step);
+		gs_effect_set_float(ctx->fx_params.flare_len, len);
+		while (gs_effect_loop(ctx->fx_effect, tech))
+			gs_draw_sprite(src, 0, sw, sh);
+		gs_blend_state_pop();
+		gs_matrix_pop();
+		gs_texrender_end(rt);
+		return gs_texrender_get_texture(rt);
+	};
+
+	gs_texture_t *t = pass(h.rt_flare[0], fx_tex, static_cast<float>(h.tex_width), static_cast<float>(h.tex_height),
+			       "FlareBright", 0.0f);
+	const float steps[] = {1.0f, 3.0f, 9.0f, 27.0f, 81.0f};
+	int dst = 1;
+	for (float step : steps) {
+		if (!t)
+			return nullptr;
+		t = pass(h.rt_flare[dst], t, static_cast<float>(sw), static_cast<float>(sh), "FlareStreak", step);
+		dst ^= 1;
+	}
+	return t;
+}
+
+// trace: the ribbons into a target (core in rgb, glow contribution in a), a separable blur of the
+// glow, and the sum over the heading (light-trace lt_render with its defaults). Glow in the text color.
+void draw_trace(MdfxSource *ctx, GpuHeading &h, float dx, float dy, float opacity)
+{
+	gs_effect_t *e = ctx->trace_effect;
+	if (!e || !h.fx.has_trace || !h.trace_vb || h.trace_strips.empty())
+		return;
+	const uint32_t cw = h.tex_width, ch = h.tex_height;
+	const float lw = trace_line_width(h.content_h);
+	const float sigma = trace_glow_sigma(h.content_h);
+	auto set_f = [e](const char *name, float v) {
+		gs_effect_set_float(gs_effect_get_param_by_name(e, name), v);
+	};
+	auto begin = [&](gs_texrender_t *&rt) {
+		if (!rt)
+			rt = gs_texrender_create(GS_RGBA16F, GS_ZS_NONE);
+		if (!rt)
+			return false;
+		gs_texrender_reset(rt);
+		if (!gs_texrender_begin(rt, cw, ch))
+			return false;
+		vec4 clear_col;
+		vec4_zero(&clear_col);
+		gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+		gs_ortho(0.0f, static_cast<float>(cw), 0.0f, static_cast<float>(ch), -100.0f, 100.0f);
+		return true;
+	};
+
+	// 1. Core: the ribbons, the brightest one wins where they overlap (blend op max)
+	if (!begin(h.rt_trace_core))
+		return;
+	gs_matrix_push();
+	gs_matrix_identity();
+	vec4 white;
+	vec4_set(&white, 1.0f, 1.0f, 1.0f, 1.0f);
+	gs_blend_state_push();
+	gs_enable_blending(true);
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_ONE);
+	gs_blend_op(GS_BLEND_OP_MAX);
+	gs_load_vertexbuffer(h.trace_vb);
+	gs_load_indexbuffer(nullptr);
+	set_f("head", h.time_cycles - std::floor(h.time_cycles));
+	set_f("looping", 1.0f);
+	set_f("stagger", 0.0f);
+	set_f("trail", h.fx.trail);
+	set_f("residual", 0.15f);
+	set_f("line_width", lw);
+	set_f("start", 0.0f);
+	set_f("time", h.time_cycles);
+	set_f("flicker", 0.0f);
+	set_f("distortion", 0.0f);
+	set_f("energy_speed", 1.0f);
+	gs_effect_set_vec4(gs_effect_get_param_by_name(e, "core_color"), &white);
+	while (gs_effect_loop(e, "Ribbon")) {
+		for (const auto &[first, count] : h.trace_strips)
+			gs_draw(GS_TRISTRIP, first, count);
+	}
+	gs_load_vertexbuffer(nullptr);
+	gs_blend_op(GS_BLEND_OP_ADD);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+	gs_texrender_end(h.rt_trace_core);
+	gs_texture_t *core = gs_texrender_get_texture(h.rt_trace_core);
+	if (!core)
+		return;
+
+	// 2. Glow: separable gaussian of the alpha channel
+	auto blur = [&](gs_texrender_t *&rt, gs_texture_t *src, float bx, float by) -> gs_texture_t * {
+		if (!src || !begin(rt))
+			return nullptr;
+		vec2 texel, dir;
+		vec2_set(&texel, 1.0f / static_cast<float>(cw), 1.0f / static_cast<float>(ch));
+		vec2_set(&dir, bx, by);
+		gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), src);
+		gs_effect_set_vec2(gs_effect_get_param_by_name(e, "texel"), &texel);
+		gs_effect_set_vec2(gs_effect_get_param_by_name(e, "blur_dir"), &dir);
+		set_f("sigma", sigma);
+		set_f("blur_step", std::max(3.0f * sigma / 32.0f, 0.25f));
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_ZERO);
+		while (gs_effect_loop(e, "Blur"))
+			gs_draw_sprite(src, 0, cw, ch);
+		gs_blend_state_pop();
+		gs_texrender_end(rt);
+		return gs_texrender_get_texture(rt);
+	};
+	gs_texture_t *glow = blur(h.rt_trace_b, blur(h.rt_trace_a, core, 1.0f, 0.0f), 0.0f, 1.0f);
+	if (!glow)
+		glow = core;
+
+	// 3. Sum over the heading. A stroke of width lw blurred drops its peak to lw / (sqrt(2 pi) sigma)
+	vec4 glow_col;
+	vec4_set(&glow_col, h.ink_r / 255.0f, h.ink_g / 255.0f, h.ink_b / 255.0f, 1.0f);
+	gs_matrix_push();
+	gs_matrix_translate3f(dx, dy, 0.0f);
+	gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), core);
+	gs_effect_set_texture(gs_effect_get_param_by_name(e, "glow"), glow);
+	gs_effect_set_vec4(gs_effect_get_param_by_name(e, "glow_color"), &glow_col);
+	set_f("glow_gain", glow == core ? 0.0f : 1.5f * 2.5066f * sigma / (lw + 1.0f));
+	set_f("opacity", opacity);
+	gs_blend_state_push();
+	gs_enable_blending(true);
+	gs_blend_function_separate(GS_BLEND_ONE, GS_BLEND_ONE, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	while (gs_effect_loop(e, "Composite"))
+		gs_draw_sprite(core, 0, cw, ch);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+}
+
+void draw_heading_fx(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity);
 
 void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
 {
+	draw_heading_fx(ctx, h, layer_x, layer_y, opacity);
+	if (h.texture && h.fx.has_trace)
+		draw_trace(ctx, h, layer_x + static_cast<float>(h.draw_x), layer_y + static_cast<float>(h.draw_y),
+			   opacity);
+}
+
+void draw_heading_fx(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
+{
+	h.flare_frame = nullptr;
 	if (!h.texture || h.tex_width == 0 || h.tex_height == 0)
 		return;
 
@@ -594,6 +859,9 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	gs_texture_t *fx_tex = gs_texrender_get_texture(h.rt_fx);
 	if (!fx_tex)
 		return;
+
+	if (h.fx.has_flare && h.fx.flare > 0.0f)
+		h.flare_frame = render_flare(ctx, h, fx_tex, opacity, dx, dy);
 
 	// Pass 2: horizontal Gaussian blur of Pass 1 alpha (glow, neon, lift) -> rt_blur
 	gs_texrender_reset(h.rt_blur);
@@ -794,6 +1062,10 @@ void source_destroy(void *data)
 		gs_effect_destroy(ctx->fx_effect);
 		ctx->fx_effect = nullptr;
 	}
+	if (ctx->trace_effect) {
+		gs_effect_destroy(ctx->trace_effect);
+		ctx->trace_effect = nullptr;
+	}
 	gs_texrender_destroy(ctx->scene_rt);
 	ctx->scene_rt = nullptr;
 	obs_leave_graphics();
@@ -962,6 +1234,7 @@ void source_video_render(void *data, gs_effect_t *)
 			dst.time_cycles = (pit != prev_time.end()) ? pit->second : 0.0f;
 
 			upload_bgra_texture(dst.texture, dst.tex_width, dst.tex_height, src.bitmap);
+			upload_trace(dst, src);
 
 			if (!dst.fx.needs_composite()) {
 				if (dst.rt_fx) {

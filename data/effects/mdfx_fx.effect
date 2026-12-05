@@ -36,6 +36,14 @@ uniform float glass_live;        // 1 = scene_bg holds the scene, 0 = nothing be
 uniform float glass_blur;        // scene px
 uniform float glass_refraction;  // scene px
 
+// Flare (anamorphic streak, from jjanamorphic-lens): built at half size by FlareBright and five
+// FlareStreak passes, read by the composite
+uniform texture2d flare_tex;
+uniform float flare_amount;      // 0 = off
+uniform float2 flare_texel;      // 1 / size of the texture being read by FlareBright / FlareStreak
+uniform float flare_step;        // FlareStreak: texels between taps (1, 3, 9, 27, 81)
+uniform float flare_len;         // FlareStreak: falloff length in texels
+
 sampler_state def_sampler {
 	Filter   = Linear;
 	AddressU = Clamp;
@@ -497,6 +505,59 @@ float4 backdrop_color(float2 uv)
 	return glass + float4(0.0, 0.0, 0.0, shadow) * (1.0 - glass.a);
 }
 
+// ------------------------------------------------------------------------------------------------
+// Flare, after jjanamorphic-lens: the glyphs are the light, there is no brightness threshold.
+
+// Half-size copy of pass 1: 4 bilinear taps = the average of 4x4 texels
+float4 PSFlareBright(VertInOut vert_in) : TARGET
+{
+	float2 o = flare_texel * 0.5;
+	float4 c = image.Sample(def_sampler, vert_in.uv + float2(-o.x, -o.y));
+	c += image.Sample(def_sampler, vert_in.uv + float2(o.x, -o.y));
+	c += image.Sample(def_sampler, vert_in.uv + float2(-o.x, o.y));
+	c += image.Sample(def_sampler, vert_in.uv + float2(o.x, o.y));
+	return float4(c.rgb * 0.25, 1.0);
+}
+
+// One of the five streak passes: 9 horizontal taps with exponential falloff. With steps 1, 3, 9,
+// 27 and 81 the streak reaches hundreds of texels with 45 reads per pixel in all.
+float4 PSFlareStreak(VertInOut vert_in) : TARGET
+{
+	float3 sum = float3(0.0, 0.0, 0.0);
+	float wsum = 0.0;
+	for (int i = -4; i <= 4; i++) {
+		float fi = float(i);
+		float w = exp(-abs(fi) * flare_step / max(flare_len, 1.0));
+		sum += image.Sample(def_sampler, vert_in.uv + float2(fi * flare_step * flare_texel.x, 0.0)).rgb * w;
+		wsum += w;
+	}
+	return float4(sum / wsum, 1.0);
+}
+
+// The streak squeezed toward the middle of the letters: a thin hot line plus a soft band, in the
+// anamorphic blue mixed with the color of the text (premultiplied)
+float4 flare_color(float2 uv)
+{
+	float cy = (ink_bounds.w > 0.0) ? ink_bounds.y + ink_bounds.w * 0.5 : content_bounds.y + content_bounds.w * 0.5;
+	float half_h = (ink_bounds.w > 0.0) ? ink_bounds.w * 0.5 : content_bounds.w * 0.35;
+	float2 p_line = float2(uv.x, cy + (uv.y - cy) * 6.0);
+	float2 p_band = float2(uv.x, cy + (uv.y - cy) * 1.4);
+	// Reads past the texture edge would repeat the edge row: zero there, and the band fades out
+	// vertically so it has no visible top or bottom
+	float in_line = step(0.0, p_line.y) * step(p_line.y, 1.0);
+	float dy = (uv.y - cy) / max(half_h, 0.0001);
+	float fade = saturate(1.0 - abs(dy) / 1.2);
+	float band_w = step(0.0, p_band.y) * step(p_band.y, 1.0) * fade * fade * (3.0 - 2.0 * fade);
+	float3 line_c = flare_tex.Sample(def_sampler, p_line).rgb * in_line;
+	float3 band = flare_tex.Sample(def_sampler, p_band).rgb * band_w;
+	float3 s = line_c + band * 0.35;
+	float l = max(s.r, max(s.g, s.b));
+	float3 hue = s / max(l, 0.0001);
+	float3 col = lerp(hue, float3(0.45, 0.72, 1.0), 0.6);
+	float a = saturate(l * flare_amount * 2.2);
+	return float4(col * a, a);
+}
+
 // Pass 3: vertical blur + composite, back to front: backdrop -> lift shadow -> echo -> glow/neon -> text
 float4 PSGlowComposite(VertInOut vert_in) : TARGET
 {
@@ -572,6 +633,9 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 		result += float4(gc * a_glow, a_glow) * (1.0 - result.a);
 	}
 
+	if (flare_amount > 0.0)
+		result += flare_color(uv) * (1.0 - result.a);
+
 	// Echo: three fading copies trailing down-right
 	if (echo_px > 0.0) {
 		float2 off = float2(0.8, 0.6) * echo_px / tex_size;
@@ -616,6 +680,24 @@ technique GlowBlurH
 	{
 		vertex_shader = VSDefault(vert_in);
 		pixel_shader  = PSGlowBlurH(vert_in);
+	}
+}
+
+technique FlareBright
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSFlareBright(vert_in);
+	}
+}
+
+technique FlareStreak
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSFlareStreak(vert_in);
 	}
 }
 

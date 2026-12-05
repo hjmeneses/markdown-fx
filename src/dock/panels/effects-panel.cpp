@@ -71,6 +71,10 @@ const char *card_key(Card c)
 		return "Dock.Fx.Glow";
 	case EffectsPanel::Neon:
 		return "Dock.Fx.Neon";
+	case EffectsPanel::Flare:
+		return "Dock.Fx.Flare";
+	case EffectsPanel::Trace:
+		return "Dock.Fx.Trace";
 	case EffectsPanel::Lift:
 		return "Dock.Fx.Lift";
 	case EffectsPanel::Pill:
@@ -84,11 +88,12 @@ const char *card_key(Card c)
 	}
 }
 
-constexpr Card kEffectCards[] = {EffectsPanel::Wavy,   EffectsPanel::Glitch,  EffectsPanel::Rainbow,
-				 EffectsPanel::Aurora, EffectsPanel::Crystal, EffectsPanel::Hollow,
-				 EffectsPanel::Pulse,  EffectsPanel::Echo,    EffectsPanel::Glow,
-				 EffectsPanel::Neon,   EffectsPanel::Lift,    EffectsPanel::Pill,
-				 EffectsPanel::Glass,  EffectsPanel::Squircle};
+constexpr Card kEffectCards[] = {EffectsPanel::Wavy,    EffectsPanel::Glitch,  EffectsPanel::Rainbow,
+				 EffectsPanel::Aurora,  EffectsPanel::Crystal, EffectsPanel::Hollow,
+				 EffectsPanel::Pulse,   EffectsPanel::Echo,    EffectsPanel::Glow,
+				 EffectsPanel::Neon,    EffectsPanel::Flare,   EffectsPanel::Trace,
+				 EffectsPanel::Lift,    EffectsPanel::Pill,    EffectsPanel::Glass,
+				 EffectsPanel::Squircle};
 
 void paint_ag(QPainter &p, const QRectF &area, Card c)
 {
@@ -106,6 +111,8 @@ void paint_ag(QPainter &p, const QRectF &area, Card c)
 	st.echo = c == EffectsPanel::Echo;
 	st.glow = c == EffectsPanel::Glow;
 	st.neon = c == EffectsPanel::Neon;
+	st.flare = c == EffectsPanel::Flare;
+	st.trace = c == EffectsPanel::Trace;
 	st.lift = c == EffectsPanel::Lift;
 	st.backdrop = c == EffectsPanel::Pill       ? BackdropFx::Pill
 		      : c == EffectsPanel::Glass    ? BackdropFx::Glass
@@ -191,6 +198,8 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 	shadow_ = makeRow(T("Dock.Fx.Shadow"), 0, 100);            // 0.00 .. 1.00
 	blur_ = makeRow(T("Dock.Fx.Blur"), 0, 40);                 // scene px
 	refraction_ = makeRow(T("Dock.Fx.Refraction"), -100, 100); // scene px
+	flare_ = makeRow(T("Dock.Fx.FlareAmt"), 0, 100);           // 0.00 .. 1.00
+	trail_ = makeRow(T("Dock.Fx.Trail"), 5, 100);              // 0.05 .. 1.00
 
 	bg_row_ = new QWidget(sliders_box_);
 	auto *bgl = new QHBoxLayout(bg_row_);
@@ -205,8 +214,8 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 	bg_alpha_ = makeRow(T("Dock.Fx.BgOpacity"), 0, 100);
 
 	sl->addWidget(bg_row_);
-	for (auto *r :
-	     {&amp_, &freq_, &glitch_, &stroke_, &echo_, &glow_, &shadow_, &bg_alpha_, &blur_, &refraction_, &speed_})
+	for (auto *r : {&amp_, &freq_, &glitch_, &stroke_, &echo_, &glow_, &shadow_, &bg_alpha_, &blur_, &refraction_,
+			&flare_, &trail_, &speed_})
 		sl->addWidget(r->row);
 	col->addWidget(sliders_box_);
 	col->addStretch(1);
@@ -226,14 +235,16 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 		fx_.shadow = static_cast<float>(shadow_.slider->value()) / 100.0f;
 		fx_.blur = static_cast<float>(blur_.slider->value());
 		fx_.refraction = static_cast<float>(refraction_.slider->value());
+		fx_.flare = static_cast<float>(flare_.slider->value()) / 100.0f;
+		fx_.trail = static_cast<float>(trail_.slider->value()) / 100.0f;
 		QColor bg = rgba_to_qcolor(fx_.bg);
 		bg.setAlpha(std::clamp(static_cast<int>(std::lround(bg_alpha_.slider->value() * 2.55)), 0, 255));
 		fx_.bg = qcolor_to_rgba(bg);
 		syncSliders();
 		emit fxEdited(fx_, false);
 	};
-	for (auto *r :
-	     {&amp_, &freq_, &speed_, &glow_, &glitch_, &stroke_, &echo_, &shadow_, &bg_alpha_, &blur_, &refraction_})
+	for (auto *r : {&amp_, &freq_, &speed_, &glow_, &glitch_, &stroke_, &echo_, &shadow_, &bg_alpha_, &blur_,
+			&refraction_, &flare_, &trail_})
 		connect(r->slider, &QSlider::valueChanged, this, onSlider);
 
 	connect(bg_swatch_, &QToolButton::clicked, this, [this] {
@@ -294,6 +305,10 @@ bool EffectsPanel::isOn(Card card) const
 		return fx_.has_glow;
 	case Neon:
 		return fx_.has_neon;
+	case Flare:
+		return fx_.has_flare;
+	case Trace:
+		return fx_.has_trace;
 	case Lift:
 		return fx_.has_lift;
 	case Pill:
@@ -348,6 +363,12 @@ void EffectsPanel::setOn(Card card, bool on)
 		fx_.has_neon = on;
 		if (on)
 			fx_.has_glow = false;
+		break;
+	case Flare:
+		fx_.has_flare = on;
+		break;
+	case Trace:
+		fx_.has_trace = on;
 		break;
 	case Lift:
 		fx_.has_lift = on;
@@ -443,6 +464,8 @@ void EffectsPanel::syncSliders()
 	setv(shadow_, fx_.shadow * 100.0, QString::number(fx_.shadow, 'f', 2));
 	setv(blur_, fx_.blur, QString("%1 px").arg(std::lround(fx_.blur)));
 	setv(refraction_, fx_.refraction, QString("%1 px").arg(std::lround(fx_.refraction)));
+	setv(flare_, fx_.flare * 100.0, QString::number(fx_.flare, 'f', 2));
+	setv(trail_, fx_.trail * 100.0, QString::number(fx_.trail, 'f', 2));
 	const QColor bg = rgba_to_qcolor(fx_.bg);
 	setv(bg_alpha_, bg.alphaF() * 100.0, QString("%1%").arg(std::lround(bg.alphaF() * 100.0)));
 	bg_swatch_->setColor(bg);
@@ -461,7 +484,9 @@ void EffectsPanel::syncSliders()
 	bg_alpha_.row->setVisible(f == Pill || f == Glass || f == Squircle);
 	blur_.row->setVisible(f == Glass || f == Crystal);
 	refraction_.row->setVisible(f == Glass || f == Crystal);
-	speed_.row->setVisible(f == Wavy || f == Glitch || f == Rainbow || f == Aurora || f == Pulse);
+	flare_.row->setVisible(f == Flare);
+	trail_.row->setVisible(f == Trace);
+	speed_.row->setVisible(f == Wavy || f == Glitch || f == Rainbow || f == Aurora || f == Pulse || f == Trace);
 	sliders_box_->setVisible(f != None && isEnabled());
 	focus_title_->setText(T(card_key(f)));
 }

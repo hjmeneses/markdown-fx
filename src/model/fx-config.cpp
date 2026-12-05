@@ -48,6 +48,8 @@ constexpr ParamSpec kParams[] = {
 	{"shadow", 0.0f, 1.0f, 0.5f, &FxConfig::shadow},
 	{"blur", 0.0f, 40.0f, 10.0f, &FxConfig::blur},
 	{"refraction", -100.0f, 100.0f, 40.0f, &FxConfig::refraction},
+	{"flare", 0.0f, 1.0f, 0.6f, &FxConfig::flare},
+	{"trail", 0.05f, 1.0f, 0.3f, &FxConfig::trail},
 };
 constexpr uint32_t kDefaultBg = 0x000000B3u;
 
@@ -57,10 +59,11 @@ struct EffectSpec {
 };
 
 constexpr EffectSpec kEffects[] = {
-	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"crystal", 1}, {"hollow", 2}, {"pulse", 3},
-	{"echo", 4}, {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},    {"glass", 7},  {"squircle", 7},
+	{"wavy", 0},  {"glitch", 0}, {"rainbow", 1}, {"aurora", 1},   {"crystal", 1}, {"hollow", 2},
+	{"pulse", 3}, {"echo", 4},   {"glow", 5},    {"neon", 5},     {"flare", 6},   {"trace", 7},
+	{"lift", 8},  {"pill", 9},   {"glass", 9},   {"squircle", 9},
 };
-constexpr int kRankCount = 8;
+constexpr int kRankCount = 10;
 
 void enable_effect(FxConfig &cfg, const std::string &name)
 {
@@ -84,6 +87,10 @@ void enable_effect(FxConfig &cfg, const std::string &name)
 		cfg.has_glow = true;
 	else if (name == "neon")
 		cfg.has_neon = true;
+	else if (name == "flare")
+		cfg.has_flare = true;
+	else if (name == "trace")
+		cfg.has_trace = true;
 	else if (name == "lift")
 		cfg.has_lift = true;
 	else if (name == "pill")
@@ -261,6 +268,10 @@ std::vector<std::string> fx_chain_names(const FxConfig &cfg)
 		chain.emplace_back("glow");
 	else if (cfg.has_neon)
 		chain.emplace_back("neon");
+	if (cfg.has_flare)
+		chain.emplace_back("flare");
+	if (cfg.has_trace)
+		chain.emplace_back("trace");
 	if (cfg.has_lift)
 		chain.emplace_back("lift");
 	if (cfg.backdrop == BackdropFx::Pill)
@@ -300,6 +311,8 @@ std::string format_fx_annotation(const FxConfig &cfg)
 	put(cfg.has_lift, "shadow", cfg.shadow, 0.5f);
 	put(cfg.needs_scene(), "blur", cfg.blur, 10.0f);
 	put(cfg.needs_scene(), "refraction", cfg.refraction, 40.0f);
+	put(cfg.has_flare, "flare", cfg.flare, 0.6f);
+	put(cfg.has_trace, "trail", cfg.trail, 0.3f);
 	if (cfg.backdrop != BackdropFx::None && cfg.bg != kDefaultBg)
 		oss << " bg=" << format_hex_color(cfg.bg);
 
@@ -332,7 +345,34 @@ int compute_fx_padding(const FxConfig &cfg, int heading_width, int heading_heigh
 		extra = std::max(extra, 8.0f + 0.12f * static_cast<float>(heading_height) + 30.0f);
 	if (cfg.backdrop != BackdropFx::None)
 		extra = std::max(extra, 0.6f * static_cast<float>(heading_height) + 6.0f);
+	if (cfg.has_trace) // glow of the traced light: 3 sigma (see trace_glow_sigma) plus the ribbon
+		extra = std::max(extra, 3.0f * trace_glow_sigma(heading_height) + 8.0f);
+	if (cfg.has_flare) // the streak's soft band, a little above and below the letters
+		extra = std::max(extra, 0.3f * static_cast<float>(heading_height) + 6.0f);
 	pad += extra;
 	return std::clamp(static_cast<int>(std::ceil(pad)), 8, 192);
+}
+
+int compute_fx_padding_x(const FxConfig &cfg, int heading_width, int heading_height)
+{
+	int pad = compute_fx_padding(cfg, heading_width, heading_height);
+	if (cfg.has_flare && cfg.flare > 0.0f)
+		pad = std::max(pad, static_cast<int>(std::ceil(1.5f * flare_length_px(heading_height))));
+	return std::clamp(pad, 8, 640);
+}
+
+float flare_length_px(int heading_height)
+{
+	return std::clamp(2.5f * static_cast<float>(heading_height), 120.0f, 400.0f);
+}
+
+float trace_glow_sigma(int heading_height)
+{
+	return std::clamp(0.08f * static_cast<float>(heading_height), 5.0f, 20.0f);
+}
+
+float trace_line_width(int heading_height)
+{
+	return std::clamp(0.025f * static_cast<float>(heading_height), 2.0f, 6.0f);
 }
 } // namespace mdfx
