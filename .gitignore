@@ -6,6 +6,8 @@
 !/build-aux
 !/cmake
 !/data
+!/docs
+!/examples
 !/src
 !/third_party
 !.clang-format
