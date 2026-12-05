@@ -130,6 +130,32 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 			p.setPen(Qt::NoPen);
 			p.setBrush(st.backdrop_color);
 			p.drawRoundedRect(bg, bg.height() / 2, bg.height() / 2);
+		} else if (st.backdrop == BackdropFx::Squircle) {
+			// Same shape as the shader: superellipse corners (n = 4) of radius 0.8 * half height
+			const double r = bg.height() * 0.4;
+			const QPointF corners[4] = {{bg.right() - r, bg.bottom() - r},
+						    {bg.left() + r, bg.bottom() - r},
+						    {bg.left() + r, bg.top() + r},
+						    {bg.right() - r, bg.top() + r}};
+			QPainterPath path;
+			constexpr int kSteps = 12;
+			for (int k = 0; k < 4; ++k) {
+				for (int i = 0; i <= kSteps; ++i) {
+					const double t = (k + double(i) / kSteps) * 1.5707963267948966; // quarter turn
+					const double c = std::cos(t), s = std::sin(t);
+					const double x = std::copysign(std::sqrt(std::abs(c)), c);
+					const double y = std::copysign(std::sqrt(std::abs(s)), s);
+					const QPointF pt(corners[k].x() + r * x, corners[k].y() + r * y);
+					if (k == 0 && i == 0)
+						path.moveTo(pt);
+					else
+						path.lineTo(pt);
+				}
+			}
+			path.closeSubpath();
+			p.setPen(Qt::NoPen);
+			p.setBrush(st.backdrop_color);
+			p.drawPath(path);
 		} else {
 			const double r = std::min(bg.height() * 0.3, 14.0);
 			QLinearGradient sheen(bg.topLeft(), bg.bottomLeft());

@@ -33,7 +33,7 @@ class CardButton;
 class ColorSwatch;
 
 // "Efectos" tab: square cards that combine like the {fx=...} chain (one card per group: wavy|glitch,
-// rainbow|aurora, glow|neon, pill|glass), and below them only the controls of the effect last touched.
+// rainbow|aurora, glow|neon, pill|glass|squircle), and below them only the controls of the effect last touched.
 class EffectsPanel final : public QWidget {
 	Q_OBJECT
 
@@ -52,6 +52,7 @@ public:
 		Lift,
 		Pill,
 		Glass,
+		Squircle,
 		CardCount
 	};
 

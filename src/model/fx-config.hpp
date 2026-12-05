@@ -33,8 +33,9 @@ enum class ColorFx : int {
 
 enum class BackdropFx : int {
 	None = 0,
-	Pill = 1,  // rounded solid background behind the ink
-	Glass = 2, // frosted translucent panel (fake glass: tint + grain + highlight, no backdrop blur)
+	Pill = 1,     // rounded solid background behind the ink
+	Glass = 2,    // frosted translucent panel (fake glass: tint + grain + highlight, no backdrop blur)
+	Squircle = 3, // solid background with superellipse corners (shape from obs-squircle)
 };
 
 // Effect chain of a heading, in its fixed order (one effect per group):
@@ -45,7 +46,7 @@ enum class BackdropFx : int {
 //   rank 4 echo      (trailing copies)
 //   rank 5 light:    glow | neon
 //   rank 6 lift      (floating soft shadow)
-//   rank 7 backdrop: pill | glass
+//   rank 7 backdrop: pill | glass | squircle
 // At most kMaxFxEffects per heading.
 constexpr int kMaxFxEffects = 6;
 
@@ -70,7 +71,7 @@ struct FxConfig {
 	float stroke = 2.0f;       // [0.5, 12] px outline width (hollow)
 	float echo = 10.0f;        // [0, 64] px distance between echo copies
 	float shadow = 0.5f;       // [0, 1] lift shadow strength
-	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass tint
+	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass / squircle tint
 
 	bool active() const
 	{

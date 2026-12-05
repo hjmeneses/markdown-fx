@@ -51,8 +51,8 @@ struct EffectSpec {
 };
 
 constexpr EffectSpec kEffects[] = {
-	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},
-	{"echo", 4}, {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},   {"glass", 7},
+	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},    {"echo", 4},
+	{"glow", 5}, {"neon", 5},   {"lift", 6},    {"pill", 7},   {"glass", 7},  {"squircle", 7},
 };
 constexpr int kRankCount = 8;
 
@@ -82,6 +82,8 @@ void enable_effect(FxConfig &cfg, const std::string &name)
 		cfg.backdrop = BackdropFx::Pill;
 	else if (name == "glass")
 		cfg.backdrop = BackdropFx::Glass;
+	else if (name == "squircle")
+		cfg.backdrop = BackdropFx::Squircle;
 }
 
 // "#RGB", "#RRGGBB" or "#RRGGBBAA" -> 0xRRGGBBAA
@@ -255,6 +257,8 @@ std::vector<std::string> fx_chain_names(const FxConfig &cfg)
 		chain.emplace_back("pill");
 	else if (cfg.backdrop == BackdropFx::Glass)
 		chain.emplace_back("glass");
+	else if (cfg.backdrop == BackdropFx::Squircle)
+		chain.emplace_back("squircle");
 	return chain;
 }
 std::string format_fx_annotation(const FxConfig &cfg)

@@ -75,15 +75,18 @@ const char *card_key(Card c)
 		return "Dock.Fx.Pill";
 	case EffectsPanel::Glass:
 		return "Dock.Fx.Glass";
+	case EffectsPanel::Squircle:
+		return "Dock.Fx.Squircle";
 	default:
 		return "";
 	}
 }
 
-constexpr Card kEffectCards[] = {EffectsPanel::Wavy,   EffectsPanel::Glitch, EffectsPanel::Rainbow,
-				 EffectsPanel::Aurora, EffectsPanel::Hollow, EffectsPanel::Pulse,
-				 EffectsPanel::Echo,   EffectsPanel::Glow,   EffectsPanel::Neon,
-				 EffectsPanel::Lift,   EffectsPanel::Pill,   EffectsPanel::Glass};
+constexpr Card kEffectCards[] = {EffectsPanel::Wavy,    EffectsPanel::Glitch, EffectsPanel::Rainbow,
+				 EffectsPanel::Aurora,  EffectsPanel::Hollow, EffectsPanel::Pulse,
+				 EffectsPanel::Echo,    EffectsPanel::Glow,   EffectsPanel::Neon,
+				 EffectsPanel::Lift,    EffectsPanel::Pill,   EffectsPanel::Glass,
+				 EffectsPanel::Squircle};
 
 void paint_ag(QPainter &p, const QRectF &area, Card c)
 {
@@ -101,9 +104,10 @@ void paint_ag(QPainter &p, const QRectF &area, Card c)
 	st.glow = c == EffectsPanel::Glow;
 	st.neon = c == EffectsPanel::Neon;
 	st.lift = c == EffectsPanel::Lift;
-	st.backdrop = c == EffectsPanel::Pill    ? BackdropFx::Pill
-		      : c == EffectsPanel::Glass ? BackdropFx::Glass
-						 : BackdropFx::None;
+	st.backdrop = c == EffectsPanel::Pill       ? BackdropFx::Pill
+		      : c == EffectsPanel::Glass    ? BackdropFx::Glass
+		      : c == EffectsPanel::Squircle ? BackdropFx::Squircle
+						    : BackdropFx::None;
 	if (c == EffectsPanel::None)
 		st.fill = QColor(200, 202, 212);
 	if (c == EffectsPanel::Neon)
@@ -285,12 +289,14 @@ bool EffectsPanel::isOn(Card card) const
 		return fx_.backdrop == BackdropFx::Pill;
 	case Glass:
 		return fx_.backdrop == BackdropFx::Glass;
+	case Squircle:
+		return fx_.backdrop == BackdropFx::Squircle;
 	default:
 		return false;
 	}
 }
 
-// Cards of the same group replace each other (wavy|glitch, rainbow|aurora, glow|neon, pill|glass)
+// Cards of the same group replace each other (wavy|glitch, rainbow|aurora, glow|neon, pill|glass|squircle)
 void EffectsPanel::setOn(Card card, bool on)
 {
 	switch (card) {
@@ -337,6 +343,9 @@ void EffectsPanel::setOn(Card card, bool on)
 		break;
 	case Glass:
 		fx_.backdrop = on ? BackdropFx::Glass : BackdropFx::None;
+		break;
+	case Squircle:
+		fx_.backdrop = on ? BackdropFx::Squircle : BackdropFx::None;
 		break;
 	default:
 		break;
@@ -432,8 +441,8 @@ void EffectsPanel::syncSliders()
 	echo_.row->setVisible(f == Echo);
 	glow_.row->setVisible(f == Glow || f == Neon);
 	shadow_.row->setVisible(f == Lift);
-	bg_row_->setVisible(f == Pill || f == Glass);
-	bg_alpha_.row->setVisible(f == Pill || f == Glass);
+	bg_row_->setVisible(f == Pill || f == Glass || f == Squircle);
+	bg_alpha_.row->setVisible(f == Pill || f == Glass || f == Squircle);
 	speed_.row->setVisible(f == Wavy || f == Glitch || f == Rainbow || f == Aurora || f == Pulse);
 	sliders_box_->setVisible(f != None && isEnabled());
 	focus_title_->setText(T(card_key(f)));
