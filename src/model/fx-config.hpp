@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -29,7 +30,8 @@ enum class ColorFx : int {
 	None = 0,
 	Rainbow = 1,
 	Aurora = 2,
-	Crystal = 3, // letters made of glass that refract the scene under the source (live-glass)
+	Crystal = 3,  // letters made of glass that refract the scene under the source (live-glass)
+	Gradient = 4, // the user's own colors (FxConfig::colors) along FxConfig::angle
 };
 
 enum class BackdropFx : int {
@@ -43,7 +45,7 @@ enum class BackdropFx : int {
 
 // Effect chain of a heading, in its fixed order (one effect per group):
 //   rank 0 geometry: wavy | glitch
-//   rank 1 color:    rainbow | aurora | crystal
+//   rank 1 color:    rainbow | aurora | crystal | gradient
 //   rank 2 hollow    (outline only)
 //   rank 3 pulse
 //   rank 4 echo      (trailing copies)
@@ -83,6 +85,12 @@ struct FxConfig {
 	float refraction = 40.0f;  // [-100, 100] scene px bent at the bevel, glass and crystal
 	float flare = 0.6f;        // [0, 1] strength of the anamorphic streak
 	float trail = 0.3f;        // [0.05, 1] lit fraction of each outline behind the traced light
+	// gradient: 2 to 4 colors 0xRRGGBBAA spread over the letters along angle (degrees: 0 = left to right,
+	// 90 = top to bottom); flow scrolls it in cycles/s, on its own clock (0 = still)
+	std::array<uint32_t, 4> colors = {0xFF4FD8FFu, 0x7C3AEDFFu, 0x22D3EEFFu, 0x22D3EEFFu};
+	int color_count = 3;
+	float angle = 0.0f; // [0, 360]
+	float flow = 0.0f;  // [-2, 2]
 
 	bool active() const
 	{

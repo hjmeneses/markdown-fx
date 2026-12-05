@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 class QLabel;
 class QSlider;
+class QToolButton;
 
 namespace mdfx {
 
@@ -33,7 +34,7 @@ class CardButton;
 class ColorSwatch;
 
 // "Efectos" tab: square cards that combine like the {fx=...} chain (one card per group: wavy|glitch,
-// rainbow|aurora|crystal, glow|neon, pill|glass|squircle), and below them only the controls of the effect last touched.
+// rainbow|aurora|crystal|gradient, glow|neon, pill|glass|squircle), and below them only the controls of the effect last touched.
 class EffectsPanel final : public QWidget {
 	Q_OBJECT
 
@@ -45,6 +46,7 @@ public:
 		Rainbow,
 		Aurora,
 		Crystal,
+		Gradient,
 		Hollow,
 		Pulse,
 		Echo,
@@ -95,6 +97,12 @@ private:
 		trail_;
 	QWidget *bg_row_ = nullptr;
 	ColorSwatch *bg_swatch_ = nullptr;
+	// gradient: up to 4 stops, + / - to add or drop the last one, angle and flow
+	QWidget *grad_row_ = nullptr;
+	std::array<ColorSwatch *, 4> grad_swatches_{};
+	QToolButton *grad_add_ = nullptr;
+	QToolButton *grad_remove_ = nullptr;
+	SliderRow angle_, flow_;
 };
 
 } // namespace mdfx

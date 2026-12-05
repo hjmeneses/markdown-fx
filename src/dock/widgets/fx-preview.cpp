@@ -70,7 +70,15 @@ QBrush fill_brush(const StyledText &st, const QRectF &bounds)
 		return g;
 	}
 	QLinearGradient g(bounds.topLeft(), bounds.topRight());
-	if (st.color == ColorFx::Rainbow) {
+	if (st.color == ColorFx::Gradient) {
+		// The default stops of {fx=gradient} (FxConfig::colors)
+		const FxConfig def;
+		for (int i = 0; i < def.color_count; ++i) {
+			const uint32_t c = def.colors[i];
+			g.setColorAt(i / double(def.color_count - 1),
+				     QColor((c >> 24) & 0xFF, (c >> 16) & 0xFF, (c >> 8) & 0xFF, c & 0xFF));
+		}
+	} else if (st.color == ColorFx::Rainbow) {
 		// Same palette as the shader (data/effects/mdfx_fx.effect)
 		const QColor stops[] = {"#ff1f4b", "#ff8a00", "#ffe600", "#38f000", "#00e1ff", "#2f6bff", "#b400ff"};
 		for (int i = 0; i < 7; ++i)

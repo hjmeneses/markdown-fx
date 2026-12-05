@@ -9,7 +9,7 @@ uniform float4 ink_color;      // average straight color of the glyphs (rgb)
 uniform float time_cycles;
 
 uniform float geometry_mode;   // 0 = none, 1 = wavy, 2 = glitch
-uniform float color_mode;      // 0 = none, 1 = rainbow, 2 = aurora, 3 = crystal
+uniform float color_mode;      // 0 = none, 1 = rainbow, 2 = aurora, 3 = crystal, 4 = gradient
 uniform float enable_hollow;
 uniform float enable_pulse;
 
@@ -25,6 +25,16 @@ uniform float shadow_amount;   // lift shadow [0..1], 0 = off
 uniform float backdrop_mode;   // 0 = none, 1 = pill, 2 = glass, 3 = squircle
 uniform float4 bg_color;       // straight rgba of the pill / glass / squircle tint
 uniform float layer_opacity;   // [0..1]
+
+// Gradient (color_mode 4): the user's stops (straight rgba), the direction and the scroll
+uniform float4 grad_c0;
+uniform float4 grad_c1;
+uniform float4 grad_c2;
+uniform float4 grad_c3;
+uniform float grad_count;      // 2..4
+uniform float grad_angle;      // radians, 0 = left to right, pi/2 = top to bottom
+uniform float grad_offset;     // cycles scrolled so far (flow)
+uniform float grad_flow;       // 1 = scrolls (the ends meet), 0 = still
 
 // Live glass (glass panel, crystal letters): the scene under the source, without the source
 uniform texture2d scene_bg;
@@ -93,6 +103,26 @@ float3 sample_aurora(float t)
 	if (x < 3.0)
 		return lerp(float3(0.424, 0.388, 1.000), float3(1.000, 0.353, 0.847), x - 2.0);
 	return lerp(float3(1.000, 0.353, 0.847), float3(0.000, 1.000, 0.639), x - 3.0);
+}
+
+// Gradient: position along grad_angle across the ink box (0 at one edge, 1 at the other), stops evenly spread
+float4 sample_gradient(float2 uv)
+{
+	float4 b = (ink_bounds.w > 0.0) ? ink_bounds : content_bounds;
+	float2 center = (b.xy + b.zw * 0.5) * tex_size;
+	float2 half_size = b.zw * 0.5 * tex_size;
+	float2 dir = float2(cos(grad_angle), sin(grad_angle));
+	float ext = abs(half_size.x * dir.x) + abs(half_size.y * dir.y);
+	float t = dot(uv * tex_size - center, dir) / max(2.0 * ext, 1.0) + 0.5;
+	if (grad_flow > 0.5)
+		t = 1.0 - abs(frac((t - grad_offset) * 0.5) * 2.0 - 1.0); // back and forth: no seam
+	else
+		t = saturate(t);
+	float x = t * (grad_count - 1.0);
+	float4 c = lerp(grad_c0, grad_c1, saturate(x));
+	c = lerp(c, grad_c2, saturate(x - 1.0));
+	c = lerp(c, grad_c3, saturate(x - 2.0));
+	return c;
 }
 
 float hash11(float n)
@@ -174,7 +204,10 @@ float4 PSDrawFx(VertInOut vert_in) : TARGET
 	}
 
 	// Crystal (3) keeps the glyphs as they are: the composite pass turns them into glass
-	if (color_mode > 1.5 && color_mode < 2.5) {
+	if (color_mode > 3.5) {
+		float4 g = sample_gradient(uv);
+		col = float4(g.rgb, 1.0) * (col.a * g.a);
+	} else if (color_mode > 1.5 && color_mode < 2.5) {
 		col.rgb = sample_aurora(u - time_cycles) * col.a;
 	} else if (color_mode > 0.5 && color_mode < 1.5) {
 		col.rgb = sample_rainbow(u - time_cycles) * col.a;
@@ -606,7 +639,7 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 	float blur_lift = sum_lift / max(wsum_lift, 0.0001);
 
 	float4 fg = image.Sample(def_sampler, uv);
-	if (color_mode > 2.5) {
+	if (color_mode > 2.5 && color_mode < 3.5) {
 		fg = crystal_color(uv, fg.a);
 	} else if (light_mode > 1.5) {
 		// Neon tube: whitened core
@@ -625,7 +658,9 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 		if (light_mode > 1.5) {
 			float u = heading_u(uv);
 			gc = ink_color.rgb;
-			if (color_mode > 1.5 && color_mode < 2.5)
+			if (color_mode > 3.5)
+				gc = sample_gradient(uv).rgb;
+			else if (color_mode > 1.5 && color_mode < 2.5)
 				gc = sample_aurora(u - time_cycles);
 			else if (color_mode > 0.5 && color_mode < 1.5)
 				gc = sample_rainbow(u - time_cycles);

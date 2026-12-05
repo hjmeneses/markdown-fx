@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPainter>
 #include <QScrollArea>
 #include <QSlider>
+#include <QToolButton>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -61,6 +62,8 @@ const char *card_key(Card c)
 		return "Dock.Fx.Aurora";
 	case EffectsPanel::Crystal:
 		return "Dock.Fx.Crystal";
+	case EffectsPanel::Gradient:
+		return "Dock.Fx.Gradient";
 	case EffectsPanel::Hollow:
 		return "Dock.Fx.Hollow";
 	case EffectsPanel::Pulse:
@@ -88,12 +91,12 @@ const char *card_key(Card c)
 	}
 }
 
-constexpr Card kEffectCards[] = {EffectsPanel::Wavy,    EffectsPanel::Glitch,  EffectsPanel::Rainbow,
-				 EffectsPanel::Aurora,  EffectsPanel::Crystal, EffectsPanel::Hollow,
-				 EffectsPanel::Pulse,   EffectsPanel::Echo,    EffectsPanel::Glow,
-				 EffectsPanel::Neon,    EffectsPanel::Flare,   EffectsPanel::Trace,
-				 EffectsPanel::Lift,    EffectsPanel::Pill,    EffectsPanel::Glass,
-				 EffectsPanel::Squircle};
+constexpr Card kEffectCards[] = {EffectsPanel::Wavy,   EffectsPanel::Glitch,  EffectsPanel::Rainbow,
+				 EffectsPanel::Aurora, EffectsPanel::Crystal, EffectsPanel::Gradient,
+				 EffectsPanel::Hollow, EffectsPanel::Pulse,   EffectsPanel::Echo,
+				 EffectsPanel::Glow,   EffectsPanel::Neon,    EffectsPanel::Flare,
+				 EffectsPanel::Trace,  EffectsPanel::Lift,    EffectsPanel::Pill,
+				 EffectsPanel::Glass,  EffectsPanel::Squircle};
 
 void paint_ag(QPainter &p, const QRectF &area, Card c)
 {
@@ -102,10 +105,11 @@ void paint_ag(QPainter &p, const QRectF &area, Card c)
 	st.font = font_for_family("Segoe UI", 800, false);
 	st.wavy = c == EffectsPanel::Wavy;
 	st.glitch = c == EffectsPanel::Glitch;
-	st.color = c == EffectsPanel::Rainbow   ? ColorFx::Rainbow
-		   : c == EffectsPanel::Aurora  ? ColorFx::Aurora
-		   : c == EffectsPanel::Crystal ? ColorFx::Crystal
-						: ColorFx::None;
+	st.color = c == EffectsPanel::Rainbow    ? ColorFx::Rainbow
+		   : c == EffectsPanel::Aurora   ? ColorFx::Aurora
+		   : c == EffectsPanel::Crystal  ? ColorFx::Crystal
+		   : c == EffectsPanel::Gradient ? ColorFx::Gradient
+						 : ColorFx::None;
 	st.hollow = c == EffectsPanel::Hollow;
 	st.pulse = c == EffectsPanel::Pulse;
 	st.echo = c == EffectsPanel::Echo;
@@ -213,9 +217,38 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 	bgl->addStretch(1);
 	bg_alpha_ = makeRow(T("Dock.Fx.BgOpacity"), 0, 100);
 
+	grad_row_ = new QWidget(sliders_box_);
+	auto *gl = new QHBoxLayout(grad_row_);
+	gl->setContentsMargins(0, 0, 0, 0);
+	gl->setSpacing(4);
+	auto *gradName = new QLabel(T("Dock.Fx.Colors"), grad_row_);
+	gradName->setMinimumWidth(78);
+	gl->addWidget(gradName);
+	for (auto &sw : grad_swatches_) {
+		sw = new ColorSwatch(grad_row_);
+		sw->setFixedSize(24, 24);
+		gl->addWidget(sw);
+	}
+	grad_remove_ = new QToolButton(grad_row_);
+	grad_remove_->setText(QStringLiteral("−"));
+	grad_remove_->setToolTip(T("Dock.Fx.RemoveColor"));
+	grad_add_ = new QToolButton(grad_row_);
+	grad_add_->setText(QStringLiteral("+"));
+	grad_add_->setToolTip(T("Dock.Fx.AddColor"));
+	for (auto *b : {grad_remove_, grad_add_}) {
+		b->setFixedSize(22, 22); // compact: the row must fit with 4 stops in a narrow dock
+		b->setAutoRaise(true);
+		b->setStyleSheet(QStringLiteral("padding: 0px;")); // the dock's padding would hide the sign
+		gl->addWidget(b);
+	}
+	gl->addStretch(1);
+	angle_ = makeRow(T("Dock.Fx.Angle"), 0, 360);  // degrees
+	flow_ = makeRow(T("Dock.Fx.Flow"), -200, 200); // -2.00 .. 2.00 cycles/s
+
 	sl->addWidget(bg_row_);
+	sl->addWidget(grad_row_);
 	for (auto *r : {&amp_, &freq_, &glitch_, &stroke_, &echo_, &glow_, &shadow_, &bg_alpha_, &blur_, &refraction_,
-			&flare_, &trail_, &speed_})
+			&flare_, &trail_, &angle_, &flow_, &speed_})
 		sl->addWidget(r->row);
 	col->addWidget(sliders_box_);
 	col->addStretch(1);
@@ -237,6 +270,8 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 		fx_.refraction = static_cast<float>(refraction_.slider->value());
 		fx_.flare = static_cast<float>(flare_.slider->value()) / 100.0f;
 		fx_.trail = static_cast<float>(trail_.slider->value()) / 100.0f;
+		fx_.angle = static_cast<float>(angle_.slider->value());
+		fx_.flow = static_cast<float>(flow_.slider->value()) / 100.0f;
 		QColor bg = rgba_to_qcolor(fx_.bg);
 		bg.setAlpha(std::clamp(static_cast<int>(std::lround(bg_alpha_.slider->value() * 2.55)), 0, 255));
 		fx_.bg = qcolor_to_rgba(bg);
@@ -244,8 +279,39 @@ EffectsPanel::EffectsPanel(QWidget *parent) : QWidget(parent)
 		emit fxEdited(fx_, false);
 	};
 	for (auto *r : {&amp_, &freq_, &speed_, &glow_, &glitch_, &stroke_, &echo_, &shadow_, &bg_alpha_, &blur_,
-			&refraction_, &flare_, &trail_})
+			&refraction_, &flare_, &trail_, &angle_, &flow_})
 		connect(r->slider, &QSlider::valueChanged, this, onSlider);
+
+	for (int i = 0; i < 4; ++i) {
+		connect(grad_swatches_[i], &QToolButton::clicked, this, [this, i] {
+			const QColor picked = QColorDialog::getColor(rgba_to_qcolor(fx_.colors[i]), this,
+								     T("Dock.Fx.Colors"),
+								     QColorDialog::ShowAlphaChannel);
+			if (!picked.isValid())
+				return;
+			fx_.colors[i] = qcolor_to_rgba(picked);
+			syncSliders();
+			emit fxEdited(fx_, true);
+		});
+	}
+	connect(grad_add_, &QToolButton::clicked, this, [this] {
+		if (fx_.color_count >= 4)
+			return;
+		// the new stop starts as the last one; the user picks its color
+		fx_.colors[fx_.color_count] = fx_.colors[fx_.color_count - 1];
+		++fx_.color_count;
+		syncSliders();
+		emit fxEdited(fx_, true);
+	});
+	connect(grad_remove_, &QToolButton::clicked, this, [this] {
+		if (fx_.color_count <= 2)
+			return;
+		--fx_.color_count;
+		for (int i = fx_.color_count; i < 4; ++i)
+			fx_.colors[i] = fx_.colors[fx_.color_count - 1];
+		syncSliders();
+		emit fxEdited(fx_, true);
+	});
 
 	connect(bg_swatch_, &QToolButton::clicked, this, [this] {
 		const QColor picked = QColorDialog::getColor(rgba_to_qcolor(fx_.bg), this, T("Dock.Fx.BgColor"),
@@ -295,6 +361,8 @@ bool EffectsPanel::isOn(Card card) const
 		return fx_.color_fx == ColorFx::Aurora;
 	case Crystal:
 		return fx_.color_fx == ColorFx::Crystal;
+	case Gradient:
+		return fx_.color_fx == ColorFx::Gradient;
 	case Hollow:
 		return fx_.has_hollow;
 	case Pulse:
@@ -344,6 +412,9 @@ void EffectsPanel::setOn(Card card, bool on)
 		break;
 	case Crystal:
 		fx_.color_fx = on ? ColorFx::Crystal : ColorFx::None;
+		break;
+	case Gradient:
+		fx_.color_fx = on ? ColorFx::Gradient : ColorFx::None;
 		break;
 	case Hollow:
 		fx_.has_hollow = on;
@@ -469,6 +540,15 @@ void EffectsPanel::syncSliders()
 	const QColor bg = rgba_to_qcolor(fx_.bg);
 	setv(bg_alpha_, bg.alphaF() * 100.0, QString("%1%").arg(std::lround(bg.alphaF() * 100.0)));
 	bg_swatch_->setColor(bg);
+	setv(angle_, fx_.angle, QString("%1°").arg(std::lround(fx_.angle)));
+	setv(flow_, fx_.flow * 100.0, QString::number(fx_.flow, 'f', 2));
+	const int n = std::clamp(fx_.color_count, 2, 4);
+	for (int i = 0; i < 4; ++i) {
+		grad_swatches_[i]->setColor(rgba_to_qcolor(fx_.colors[i]));
+		grad_swatches_[i]->setVisible(i < n);
+	}
+	grad_add_->setEnabled(n < 4);
+	grad_remove_->setEnabled(n > 2);
 	syncing_ = false;
 
 	// Only the controls of the focused effect (speed is shared by every animated effect)
@@ -486,6 +566,9 @@ void EffectsPanel::syncSliders()
 	refraction_.row->setVisible(f == Glass || f == Crystal);
 	flare_.row->setVisible(f == Flare);
 	trail_.row->setVisible(f == Trace);
+	grad_row_->setVisible(f == Gradient);
+	angle_.row->setVisible(f == Gradient);
+	flow_.row->setVisible(f == Gradient);
 	speed_.row->setVisible(f == Wavy || f == Glitch || f == Rainbow || f == Aurora || f == Pulse || f == Trace);
 	sliders_box_->setVisible(f != None && isEnabled());
 	focus_title_->setText(T(card_key(f)));

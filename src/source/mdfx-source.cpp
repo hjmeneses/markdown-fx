@@ -94,6 +94,11 @@ struct FxEffectParams {
 	gs_eparam_t *flare_texel = nullptr;
 	gs_eparam_t *flare_step = nullptr;
 	gs_eparam_t *flare_len = nullptr;
+	gs_eparam_t *grad_c[4] = {};
+	gs_eparam_t *grad_count = nullptr;
+	gs_eparam_t *grad_angle = nullptr;
+	gs_eparam_t *grad_offset = nullptr;
+	gs_eparam_t *grad_flow = nullptr;
 };
 
 // What the glass of this frame refracts (see MdfxSource::scene_rt)
@@ -120,6 +125,7 @@ struct GpuHeading {
 	uint8_t ink_r = 255, ink_g = 255, ink_b = 255;
 	FxConfig fx;
 	float time_cycles = 0.0f;
+	float flow_cycles = 0.0f; // gradient scroll, on its own clock (FxConfig::flow)
 
 	gs_texture_t *texture = nullptr;
 	uint32_t tex_width = 0;
@@ -350,6 +356,12 @@ void load_fx_effect(MdfxSource *ctx)
 	ctx->fx_params.flare_texel = param("flare_texel");
 	ctx->fx_params.flare_step = param("flare_step");
 	ctx->fx_params.flare_len = param("flare_len");
+	for (int i = 0; i < 4; ++i)
+		ctx->fx_params.grad_c[i] = param(("grad_c" + std::to_string(i)).c_str());
+	ctx->fx_params.grad_count = param("grad_count");
+	ctx->fx_params.grad_angle = param("grad_angle");
+	ctx->fx_params.grad_offset = param("grad_offset");
+	ctx->fx_params.grad_flow = param("grad_flow");
 
 	// trace: light-trace's own shader (Ribbon, Blur, Composite)
 	char *trace_path = obs_module_file("effects/mdfx_trace.effect");
@@ -576,6 +588,17 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 	gs_effect_set_float(p.time_cycles, h.time_cycles);
 	gs_effect_set_float(p.geometry_mode, fx.has_wavy ? 1.0f : fx.has_glitch ? 2.0f : 0.0f);
 	gs_effect_set_float(p.color_mode, static_cast<float>(static_cast<int>(fx.color_fx)));
+	for (int i = 0; i < 4; ++i) {
+		const uint32_t c = fx.colors[i];
+		vec4 gc;
+		vec4_set(&gc, ((c >> 24) & 0xFF) / 255.0f, ((c >> 16) & 0xFF) / 255.0f, ((c >> 8) & 0xFF) / 255.0f,
+			 (c & 0xFF) / 255.0f);
+		gs_effect_set_vec4(p.grad_c[i], &gc);
+	}
+	gs_effect_set_float(p.grad_count, static_cast<float>(std::clamp(fx.color_count, 2, 4)));
+	gs_effect_set_float(p.grad_angle, fx.angle * 0.017453292f);
+	gs_effect_set_float(p.grad_offset, h.flow_cycles);
+	gs_effect_set_float(p.grad_flow, fx.flow != 0.0f ? 1.0f : 0.0f);
 	gs_effect_set_float(p.enable_hollow, fx.has_hollow ? 1.0f : 0.0f);
 	gs_effect_set_float(p.enable_pulse, (fx.has_pulse && fx.speed > 0.0f) ? 1.0f : 0.0f);
 	gs_effect_set_float(p.amplitude, fx.amplitude);
@@ -1145,6 +1168,8 @@ void source_video_tick(void *data, float seconds)
 
 	for (auto &[_, gl] : ctx->gpu_layers) {
 		for (auto &h : gl.headings) {
+			if (h.fx.color_fx == ColorFx::Gradient && h.fx.flow != 0.0f)
+				h.flow_cycles = std::fmod(h.flow_cycles + seconds * h.fx.flow, 1000.0f);
 			if (h.fx.speed > 0.0f) {
 				h.time_cycles += seconds * h.fx.speed;
 				if (h.time_cycles >= 1000.0f)
@@ -1199,9 +1224,9 @@ void source_video_render(void *data, gs_effect_t *)
 
 		upload_bgra_texture(gl.body_texture, gl.body_width, gl.body_height, res.output.body);
 
-		std::unordered_map<int, float> prev_time;
+		std::unordered_map<int, std::pair<float, float>> prev_time; // time_cycles, flow_cycles
 		for (const auto &old_h : gl.headings)
-			prev_time[old_h.fx_id] = old_h.time_cycles;
+			prev_time[old_h.fx_id] = {old_h.time_cycles, old_h.flow_cycles};
 
 		const auto &src_headings = res.output.headings;
 		while (gl.headings.size() > src_headings.size()) {
@@ -1231,7 +1256,8 @@ void source_video_render(void *data, gs_effect_t *)
 			dst.fx = src.fx;
 
 			auto pit = prev_time.find(src.fx_id);
-			dst.time_cycles = (pit != prev_time.end()) ? pit->second : 0.0f;
+			dst.time_cycles = (pit != prev_time.end()) ? pit->second.first : 0.0f;
+			dst.flow_cycles = (pit != prev_time.end()) ? pit->second.second : 0.0f;
 
 			upload_bgra_texture(dst.texture, dst.tex_width, dst.tex_height, src.bitmap);
 			upload_trace(dst, src);

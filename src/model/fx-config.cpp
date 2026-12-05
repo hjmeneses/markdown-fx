@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "fx-config.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdio>
@@ -50,6 +51,8 @@ constexpr ParamSpec kParams[] = {
 	{"refraction", -100.0f, 100.0f, 40.0f, &FxConfig::refraction},
 	{"flare", 0.0f, 1.0f, 0.6f, &FxConfig::flare},
 	{"trail", 0.05f, 1.0f, 0.3f, &FxConfig::trail},
+	{"angle", 0.0f, 360.0f, 0.0f, &FxConfig::angle},
+	{"flow", -2.0f, 2.0f, 0.0f, &FxConfig::flow},
 };
 constexpr uint32_t kDefaultBg = 0x000000B3u;
 
@@ -59,9 +62,9 @@ struct EffectSpec {
 };
 
 constexpr EffectSpec kEffects[] = {
-	{"wavy", 0},  {"glitch", 0}, {"rainbow", 1}, {"aurora", 1},   {"crystal", 1}, {"hollow", 2},
-	{"pulse", 3}, {"echo", 4},   {"glow", 5},    {"neon", 5},     {"flare", 6},   {"trace", 7},
-	{"lift", 8},  {"pill", 9},   {"glass", 9},   {"squircle", 9},
+	{"wavy", 0},   {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"crystal", 1},  {"gradient", 1},
+	{"hollow", 2}, {"pulse", 3},  {"echo", 4},    {"glow", 5},   {"neon", 5},     {"flare", 6},
+	{"trace", 7},  {"lift", 8},   {"pill", 9},    {"glass", 9},  {"squircle", 9},
 };
 constexpr int kRankCount = 10;
 
@@ -77,6 +80,8 @@ void enable_effect(FxConfig &cfg, const std::string &name)
 		cfg.color_fx = ColorFx::Aurora;
 	else if (name == "crystal")
 		cfg.color_fx = ColorFx::Crystal;
+	else if (name == "gradient")
+		cfg.color_fx = ColorFx::Gradient;
 	else if (name == "hollow")
 		cfg.has_hollow = true;
 	else if (name == "pulse")
@@ -124,6 +129,17 @@ std::string format_hex_color(uint32_t c)
 {
 	char buf[16];
 	std::snprintf(buf, sizeof(buf), "#%08X", c);
+	return buf;
+}
+
+// #RRGGBB when opaque, #RRGGBBAA otherwise
+std::string format_color_short(uint32_t c)
+{
+	char buf[16];
+	if ((c & 0xFFu) == 0xFFu)
+		std::snprintf(buf, sizeof(buf), "#%06X", c >> 8);
+	else
+		std::snprintf(buf, sizeof(buf), "#%08X", c);
 	return buf;
 }
 std::string trim(const std::string &s)
@@ -232,8 +248,37 @@ FxValidationResult validate_fx_attrs(const std::map<std::string, std::string> &a
 		}
 	}
 
+	// colors=#A,#B[,#C[,#D]]: the stops of the gradient
+	if (auto it = attrs.find("colors"); it != attrs.end()) {
+		std::array<uint32_t, 4> cols{};
+		int n = 0;
+		bool ok = true;
+		size_t pos = 0;
+		while (ok && pos <= it->second.size()) {
+			const size_t comma = it->second.find(',', pos);
+			const std::string item = trim(comma == std::string::npos ? it->second.substr(pos)
+										 : it->second.substr(pos, comma - pos));
+			if (n >= 4 || !parse_hex_color(item, cols[n]))
+				ok = false;
+			else
+				++n;
+			if (comma == std::string::npos)
+				break;
+			pos = comma + 1;
+		}
+		if (!ok || n < 2) {
+			res.diags.push_back(
+				{"warn", "colors=" + it->second + " debe ser de 2 a 4 colores #RRGGBB[AA]"});
+		} else {
+			for (int i = n; i < 4; ++i)
+				cols[i] = cols[n - 1];
+			res.config.colors = cols;
+			res.config.color_count = n;
+		}
+	}
+
 	for (const auto &[k, _] : attrs) {
-		if (k == "fx" || k == "bg")
+		if (k == "fx" || k == "bg" || k == "colors")
 			continue;
 		bool known = false;
 		for (const auto &spec : kParams)
@@ -258,6 +303,8 @@ std::vector<std::string> fx_chain_names(const FxConfig &cfg)
 		chain.emplace_back("aurora");
 	else if (cfg.color_fx == ColorFx::Crystal)
 		chain.emplace_back("crystal");
+	else if (cfg.color_fx == ColorFx::Gradient)
+		chain.emplace_back("gradient");
 	if (cfg.has_hollow)
 		chain.emplace_back("hollow");
 	if (cfg.has_pulse)
@@ -313,6 +360,16 @@ std::string format_fx_annotation(const FxConfig &cfg)
 	put(cfg.needs_scene(), "refraction", cfg.refraction, 40.0f);
 	put(cfg.has_flare, "flare", cfg.flare, 0.6f);
 	put(cfg.has_trace, "trail", cfg.trail, 0.3f);
+	if (cfg.color_fx == ColorFx::Gradient) {
+		const FxConfig defaults;
+		if (cfg.colors != defaults.colors || cfg.color_count != defaults.color_count) {
+			oss << " colors=";
+			for (int i = 0; i < cfg.color_count; ++i)
+				oss << (i ? "," : "") << format_color_short(cfg.colors[i]);
+		}
+	}
+	put(cfg.color_fx == ColorFx::Gradient, "angle", cfg.angle, 0.0f);
+	put(cfg.color_fx == ColorFx::Gradient, "flow", cfg.flow, 0.0f);
 	if (cfg.backdrop != BackdropFx::None && cfg.bg != kDefaultBg)
 		oss << " bg=" << format_hex_color(cfg.bg);
 
