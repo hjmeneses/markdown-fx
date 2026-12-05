@@ -37,11 +37,17 @@ struct ParamSpec {
 };
 
 constexpr ParamSpec kParams[] = {
-	{"speed", 0.0f, 10.0f, 0.33f, &FxConfig::speed},        {"glow", 0.0f, 1.0f, 0.25f, &FxConfig::glow},
-	{"amplitude", 0.0f, 64.0f, 8.0f, &FxConfig::amplitude}, {"frequency", 0.0f, 4.0f, 2.0f, &FxConfig::frequency},
-	{"phase", 0.0f, 1.0f, 0.0f, &FxConfig::phase},          {"glitch", 0.0f, 1.0f, 0.5f, &FxConfig::glitch},
-	{"stroke", 0.5f, 12.0f, 2.0f, &FxConfig::stroke},       {"echo", 0.0f, 64.0f, 10.0f, &FxConfig::echo},
+	{"speed", 0.0f, 10.0f, 0.33f, &FxConfig::speed},
+	{"glow", 0.0f, 1.0f, 0.25f, &FxConfig::glow},
+	{"amplitude", 0.0f, 64.0f, 8.0f, &FxConfig::amplitude},
+	{"frequency", 0.0f, 4.0f, 2.0f, &FxConfig::frequency},
+	{"phase", 0.0f, 1.0f, 0.0f, &FxConfig::phase},
+	{"glitch", 0.0f, 1.0f, 0.5f, &FxConfig::glitch},
+	{"stroke", 0.5f, 12.0f, 2.0f, &FxConfig::stroke},
+	{"echo", 0.0f, 64.0f, 10.0f, &FxConfig::echo},
 	{"shadow", 0.0f, 1.0f, 0.5f, &FxConfig::shadow},
+	{"blur", 0.0f, 40.0f, 10.0f, &FxConfig::blur},
+	{"refraction", -100.0f, 100.0f, 40.0f, &FxConfig::refraction},
 };
 constexpr uint32_t kDefaultBg = 0x000000B3u;
 
@@ -51,8 +57,8 @@ struct EffectSpec {
 };
 
 constexpr EffectSpec kEffects[] = {
-	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"hollow", 2}, {"pulse", 3},    {"echo", 4},
-	{"glow", 5}, {"neon", 5},   {"lift", 6},    {"pill", 7},   {"glass", 7},  {"squircle", 7},
+	{"wavy", 0}, {"glitch", 0}, {"rainbow", 1}, {"aurora", 1}, {"crystal", 1}, {"hollow", 2}, {"pulse", 3},
+	{"echo", 4}, {"glow", 5},   {"neon", 5},    {"lift", 6},   {"pill", 7},    {"glass", 7},  {"squircle", 7},
 };
 constexpr int kRankCount = 8;
 
@@ -66,6 +72,8 @@ void enable_effect(FxConfig &cfg, const std::string &name)
 		cfg.color_fx = ColorFx::Rainbow;
 	else if (name == "aurora")
 		cfg.color_fx = ColorFx::Aurora;
+	else if (name == "crystal")
+		cfg.color_fx = ColorFx::Crystal;
 	else if (name == "hollow")
 		cfg.has_hollow = true;
 	else if (name == "pulse")
@@ -241,6 +249,8 @@ std::vector<std::string> fx_chain_names(const FxConfig &cfg)
 		chain.emplace_back("rainbow");
 	else if (cfg.color_fx == ColorFx::Aurora)
 		chain.emplace_back("aurora");
+	else if (cfg.color_fx == ColorFx::Crystal)
+		chain.emplace_back("crystal");
 	if (cfg.has_hollow)
 		chain.emplace_back("hollow");
 	if (cfg.has_pulse)
@@ -288,6 +298,8 @@ std::string format_fx_annotation(const FxConfig &cfg)
 	put(cfg.has_hollow, "stroke", cfg.stroke, 2.0f);
 	put(cfg.has_echo, "echo", cfg.echo, 10.0f);
 	put(cfg.has_lift, "shadow", cfg.shadow, 0.5f);
+	put(cfg.needs_scene(), "blur", cfg.blur, 10.0f);
+	put(cfg.needs_scene(), "refraction", cfg.refraction, 40.0f);
 	if (cfg.backdrop != BackdropFx::None && cfg.bg != kDefaultBg)
 		oss << " bg=" << format_hex_color(cfg.bg);
 

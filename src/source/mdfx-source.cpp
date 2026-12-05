@@ -26,6 +26,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "render/render-worker.hpp"
 
 #include <graphics/graphics.h>
+#include <graphics/matrix4.h>
 #include <graphics/vec2.h>
 #include <graphics/vec4.h>
 #include <obs-module.h>
@@ -80,6 +81,23 @@ struct FxEffectParams {
 	gs_eparam_t *backdrop_mode = nullptr;
 	gs_eparam_t *bg_color = nullptr;
 	gs_eparam_t *layer_opacity = nullptr;
+	gs_eparam_t *scene_bg = nullptr;
+	gs_eparam_t *local_to_scene = nullptr;
+	gs_eparam_t *scene_size = nullptr;
+	gs_eparam_t *heading_origin = nullptr;
+	gs_eparam_t *px_scale = nullptr;
+	gs_eparam_t *glass_live = nullptr;
+	gs_eparam_t *glass_blur = nullptr;
+	gs_eparam_t *glass_refraction = nullptr;
+};
+
+// What the glass of this frame refracts (see MdfxSource::scene_rt)
+struct GlassFrame {
+	bool live = false;          // bg holds the scene under the source
+	gs_texture_t *bg = nullptr; // nullptr when !live
+	matrix4 xform = {};         // source px -> scene px
+	float scene_w = 1.0f, scene_h = 1.0f;
+	float px_scale = 1.0f; // source px per scene px
 };
 
 struct GpuHeading {
@@ -187,6 +205,23 @@ struct MdfxSource {
 	gs_effect_t *fx_effect = nullptr;
 	FxEffectParams fx_params;
 	std::unordered_map<std::string, GpuLayer> gpu_layers;
+
+	// Live glass (glass panel, crystal letters), ported from live-glass. A source only sees its own
+	// pixels, so the scene it sits in is drawn again into scene_rt, without this source: when that
+	// scene asks the source to draw, `capturing` makes it draw nothing. Between frames only a weak
+	// reference to the scene is kept: releasing the last strong reference of a scene from the
+	// video thread would destroy it there and hang OBS on exit.
+	gs_texrender_t *scene_rt = nullptr;
+	obs_weak_source_t *scene_weak = nullptr;
+	matrix4 xform = {};         // source px -> scene px
+	bool uses_scene = false;    // some heading has glass or crystal
+	bool scene_found = false;   // the source is in a scene
+	bool item_textured = false; // OBS draws the item (or its group) through its own texture
+	bool capturing = false;
+	bool wanted = false; // someone drew the source since the last capture
+	bool has_bg = false; // the last capture worked
+	uint32_t bg_w = 0, bg_h = 0;
+	GlassFrame glass; // filled at the start of each video_render
 };
 
 void load_fx_effect(MdfxSource *ctx)
@@ -235,9 +270,203 @@ void load_fx_effect(MdfxSource *ctx)
 	ctx->fx_params.backdrop_mode = param("backdrop_mode");
 	ctx->fx_params.bg_color = param("bg_color");
 	ctx->fx_params.layer_opacity = param("layer_opacity");
+	ctx->fx_params.scene_bg = param("scene_bg");
+	ctx->fx_params.local_to_scene = param("local_to_scene");
+	ctx->fx_params.scene_size = param("scene_size");
+	ctx->fx_params.heading_origin = param("heading_origin");
+	ctx->fx_params.px_scale = param("px_scale");
+	ctx->fx_params.glass_live = param("glass_live");
+	ctx->fx_params.glass_blur = param("glass_blur");
+	ctx->fx_params.glass_refraction = param("glass_refraction");
 }
 
-void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float opacity)
+// ------------------------------------------------------------------- live glass: where the source is
+
+// Source px (uncropped) -> scene px (live-glass item_matrix)
+void item_matrix(obs_scene_t *scene, obs_sceneitem_t *item, matrix4 *out)
+{
+	matrix4 m;
+	obs_sceneitem_get_draw_transform(item, &m);
+	obs_sceneitem_t *group = obs_sceneitem_get_group(scene, item);
+	if (group) {
+		matrix4 g;
+		obs_sceneitem_get_draw_transform(group, &g);
+		matrix4_mul(&m, &m, &g);
+	}
+	// The item is drawn already cropped: its origin is the corner of the crop
+	obs_sceneitem_crop crop;
+	obs_sceneitem_get_crop(item, &crop);
+	matrix4 t;
+	matrix4_identity(&t);
+	t.t.x = -static_cast<float>(crop.left);
+	t.t.y = -static_cast<float>(crop.top);
+	matrix4_mul(out, &t, &m);
+}
+
+// Does OBS draw this item through its own texture? (same rule as item_texture_enabled in
+// obs-scene.c). That texture is reset once per frame in the scene tick.
+bool item_uses_texture(obs_sceneitem_t *item)
+{
+	obs_sceneitem_crop c;
+	obs_sceneitem_get_crop(item, &c);
+	obs_source_t *src = obs_sceneitem_get_source(item);
+	const bool nested_scene = obs_source_get_type(src) == OBS_SOURCE_TYPE_SCENE && !obs_source_is_group(src);
+	return c.left || c.top || c.right || c.bottom || obs_sceneitem_get_bounds_crop(item) ||
+	       obs_sceneitem_get_scale_filter(item) != OBS_SCALE_DISABLE ||
+	       obs_sceneitem_get_blending_method(item) == OBS_BLEND_METHOD_SRGB_OFF ||
+	       obs_sceneitem_get_blending_mode(item) != OBS_BLEND_NORMAL || nested_scene;
+}
+
+// Looks for the source in a scene (and its groups); keeps the scene (weak) and the matrix
+bool find_in_scene(MdfxSource *ctx, obs_source_t *scene_source, const char *name)
+{
+	obs_scene_t *scene = obs_scene_from_source(scene_source);
+	if (!scene)
+		return false;
+	obs_sceneitem_t *item = obs_scene_find_source_recursive(scene, name);
+	if (!item)
+		return false;
+	item_matrix(scene, item, &ctx->xform);
+	obs_sceneitem_t *group = obs_sceneitem_get_group(scene, item);
+	ctx->item_textured = item_uses_texture(item) || (group && item_uses_texture(group));
+	obs_weak_source_release(ctx->scene_weak);
+	ctx->scene_weak = obs_source_get_weak_source(scene_source);
+	ctx->scene_found = true;
+	return true;
+}
+
+// Only collects weak references: searching inside each scene here would lock the scene while OBS
+// holds the source list. Groups are skipped: the glass refracts the scene outside the group.
+bool collect_scene_cb(void *param, obs_source_t *source)
+{
+	if (obs_source_is_group(source))
+		return true;
+	static_cast<std::vector<obs_weak_source_t *> *>(param)->push_back(obs_source_get_weak_source(source));
+	return true;
+}
+
+// First a scene that is active (on air or inside the one on air), then any scene
+void find_target(MdfxSource *ctx)
+{
+	ctx->scene_found = false;
+	if (obs_source_removed(ctx->source))
+		return;
+	const char *name = obs_source_get_name(ctx->source);
+	if (!name || !*name)
+		return;
+
+	std::vector<obs_weak_source_t *> scenes;
+	obs_enum_scenes(collect_scene_cb, &scenes);
+	for (int pass = 0; pass < 2 && !ctx->scene_found; ++pass) {
+		for (obs_weak_source_t *w : scenes) {
+			obs_source_t *s = obs_weak_source_get_source(w);
+			if (!s)
+				continue;
+			const bool ok = (pass == 1 || obs_source_active(s)) && find_in_scene(ctx, s, name);
+			obs_source_release(s);
+			if (ok)
+				break;
+		}
+	}
+	for (obs_weak_source_t *w : scenes)
+		obs_weak_source_release(w);
+}
+
+// Draws the scene without this source into scene_rt.
+//
+// Normally from video_tick, outside the source's own drawing. When OBS draws the item through its
+// own texture (crop, scale filter, blend mode, nested scene) it is done from video_render instead:
+// that texture is reset in the scene tick, and capturing in the tick left the source empty for the
+// frame (see live-glass capture_background).
+void capture_background(MdfxSource *ctx)
+{
+	obs_source_t *scene = ctx->scene_found ? obs_weak_source_get_source(ctx->scene_weak) : nullptr;
+	if (!scene) {
+		ctx->has_bg = false;
+		return;
+	}
+	const uint32_t cw = obs_source_get_width(scene);
+	const uint32_t ch = obs_source_get_height(scene);
+	if (cw && ch && ctx->scene_rt) {
+		ctx->capturing = true;
+		gs_texrender_reset(ctx->scene_rt);
+		if (gs_texrender_begin(ctx->scene_rt, cw, ch)) {
+			vec4 clear;
+			vec4_zero(&clear);
+			gs_clear(GS_CLEAR_COLOR, &clear, 0.0f, 0);
+			gs_ortho(0.0f, static_cast<float>(cw), 0.0f, static_cast<float>(ch), -100.0f, 100.0f);
+			gs_blend_state_push();
+			gs_reset_blend_state();
+			obs_source_video_render(scene);
+			gs_blend_state_pop();
+			gs_texrender_end(ctx->scene_rt);
+			ctx->bg_w = cw;
+			ctx->bg_h = ch;
+			ctx->has_bg = true;
+		}
+		ctx->capturing = false;
+	}
+	// Strong reference only during the capture, never from one frame to the next
+	obs_source_release(scene);
+}
+
+bool any_heading_uses_scene(const MdfxSource *ctx)
+{
+	for (const auto &[_, gl] : ctx->gpu_layers)
+		for (const auto &h : gl.headings)
+			if (h.fx.needs_scene())
+				return true;
+	return false;
+}
+
+// Once per frame: find the scene and capture it, only while some heading has glass or crystal and
+// the source is showing or was drawn since the last capture (screenshot, projector).
+void tick_glass(MdfxSource *ctx)
+{
+	ctx->uses_scene = any_heading_uses_scene(ctx);
+	const bool wanted = ctx->wanted;
+	ctx->wanted = false;
+	if (!ctx->uses_scene) {
+		ctx->scene_found = false;
+		ctx->has_bg = false;
+		return;
+	}
+	find_target(ctx);
+	if (!ctx->scene_found) {
+		ctx->has_bg = false;
+		return;
+	}
+	if (ctx->item_textured || (!wanted && !obs_source_showing(ctx->source)))
+		return;
+	obs_enter_graphics();
+	capture_background(ctx);
+	obs_leave_graphics();
+}
+
+// Start of video_render: capture now if the item is textured, then fix what this frame refracts
+void begin_glass_frame(MdfxSource *ctx)
+{
+	ctx->wanted = true;
+	if (ctx->uses_scene && ctx->scene_found && ctx->item_textured)
+		capture_background(ctx);
+
+	GlassFrame &g = ctx->glass;
+	g = GlassFrame{};
+	gs_texture_t *bg = ctx->scene_rt ? gs_texrender_get_texture(ctx->scene_rt) : nullptr;
+	if (!ctx->uses_scene || !ctx->scene_found || !ctx->has_bg || !bg || !ctx->bg_w || !ctx->bg_h)
+		return;
+	g.live = true;
+	g.bg = bg;
+	g.xform = ctx->xform;
+	g.scene_w = static_cast<float>(ctx->bg_w);
+	g.scene_h = static_cast<float>(ctx->bg_h);
+	const float det = g.xform.x.x * g.xform.y.y - g.xform.x.y * g.xform.y.x;
+	const float scene_px = std::sqrt(std::fabs(det));
+	g.px_scale = scene_px > 1e-6f ? 1.0f / scene_px : 1.0f;
+}
+
+void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float opacity, const GlassFrame &g,
+			  float origin_x, float origin_y)
 {
 	const float tw = static_cast<float>(std::max<uint32_t>(1u, h.tex_width));
 	const float th = static_cast<float>(std::max<uint32_t>(1u, h.tex_height));
@@ -280,6 +509,20 @@ void set_heading_uniforms(const FxEffectParams &p, const GpuHeading &h, float op
 		 ((fx.bg >> 8) & 0xFFu) / 255.0f, (fx.bg & 0xFFu) / 255.0f);
 	gs_effect_set_vec4(p.bg_color, &bg);
 	gs_effect_set_float(p.layer_opacity, opacity);
+
+	// Live glass. Every texture the shader reads must be set or D3D11 drops the draw, so without a
+	// scene the heading texture stands in (glass_live = 0 and the shader never samples it).
+	gs_effect_set_texture(p.scene_bg, g.bg ? g.bg : h.texture);
+	gs_effect_set_matrix4(p.local_to_scene, &g.xform);
+	vec2 v;
+	vec2_set(&v, g.scene_w, g.scene_h);
+	gs_effect_set_vec2(p.scene_size, &v);
+	vec2_set(&v, origin_x, origin_y);
+	gs_effect_set_vec2(p.heading_origin, &v);
+	gs_effect_set_float(p.px_scale, g.px_scale);
+	gs_effect_set_float(p.glass_live, (g.live && fx.needs_scene()) ? 1.0f : 0.0f);
+	gs_effect_set_float(p.glass_blur, fx.blur);
+	gs_effect_set_float(p.glass_refraction, fx.refraction);
 }
 
 void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_y, float opacity)
@@ -304,7 +547,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 		return;
 	}
 
-	set_heading_uniforms(ctx->fx_params, h, opacity);
+	set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
 
 	if (!h.fx.needs_composite()) {
 		gs_effect_set_texture(ctx->fx_params.image, h.texture);
@@ -363,7 +606,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	gs_blend_state_push();
 	gs_enable_blending(false);
 	// gs_technique_end() clears every parameter value: set them again for each pass
-	set_heading_uniforms(ctx->fx_params, h, opacity);
+	set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
 	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
 	while (gs_effect_loop(ctx->fx_effect, "GlowBlurH"))
 		gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
@@ -380,7 +623,7 @@ void draw_heading_gpu(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer
 	gs_matrix_translate3f(dx, dy, 0.0f);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	set_heading_uniforms(ctx->fx_params, h, opacity);
+	set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
 	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
 	gs_effect_set_texture(ctx->fx_params.glow_blur, blur_tex);
 	while (gs_effect_loop(ctx->fx_effect, "GlowComposite"))
@@ -530,6 +773,7 @@ void *source_create(obs_data_t *settings, obs_source_t *source)
 
 	obs_enter_graphics();
 	load_fx_effect(ctx);
+	ctx->scene_rt = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	obs_leave_graphics();
 
 	ctx->worker.start();
@@ -550,7 +794,11 @@ void source_destroy(void *data)
 		gs_effect_destroy(ctx->fx_effect);
 		ctx->fx_effect = nullptr;
 	}
+	gs_texrender_destroy(ctx->scene_rt);
+	ctx->scene_rt = nullptr;
 	obs_leave_graphics();
+	obs_weak_source_release(ctx->scene_weak);
+	ctx->scene_weak = nullptr;
 
 	delete ctx;
 }
@@ -632,11 +880,18 @@ void source_video_tick(void *data, float seconds)
 			}
 		}
 	}
+
+	tick_glass(ctx);
 }
 
 void source_video_render(void *data, gs_effect_t *)
 {
 	auto *ctx = static_cast<MdfxSource *>(data);
+
+	// Inside our own capture of the scene (live glass): the source is not part of its background
+	if (ctx->capturing)
+		return;
+	begin_glass_frame(ctx);
 
 	// Snapshot active composition & expected generations quickly under lock
 	Composition comp_snapshot;

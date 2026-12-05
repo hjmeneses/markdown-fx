@@ -59,6 +59,16 @@ QBrush fill_brush(const StyledText &st, const QRectF &bounds)
 {
 	if (st.color == ColorFx::None)
 		return st.fill;
+	if (st.color == ColorFx::Crystal) {
+		// Pale glass in the text color; the rim is stroked on top in paint_styled_text
+		QLinearGradient g(bounds.topLeft(), bounds.bottomRight());
+		QColor a = st.fill, b = st.fill;
+		a.setAlpha(150);
+		b.setAlpha(60);
+		g.setColorAt(0, a);
+		g.setColorAt(1, b);
+		return g;
+	}
 	QLinearGradient g(bounds.topLeft(), bounds.topRight());
 	if (st.color == ColorFx::Rainbow) {
 		// Same palette as the shader (data/effects/mdfx_fx.effect)
@@ -238,6 +248,8 @@ QRectF paint_styled_text(QPainter &p, const QRectF &area, const StyledText &st)
 	} else {
 		p.fillPath(placed, brush);
 	}
+	if (st.color == ColorFx::Crystal)
+		p.strokePath(placed, QPen(QColor(255, 255, 255, 200), std::max(1.0, unit * 0.025)));
 	p.restore();
 	return pb;
 }

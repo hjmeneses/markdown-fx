@@ -9,7 +9,7 @@ uniform float4 ink_color;      // average straight color of the glyphs (rgb)
 uniform float time_cycles;
 
 uniform float geometry_mode;   // 0 = none, 1 = wavy, 2 = glitch
-uniform float color_mode;      // 0 = none, 1 = rainbow, 2 = aurora
+uniform float color_mode;      // 0 = none, 1 = rainbow, 2 = aurora, 3 = crystal
 uniform float enable_hollow;
 uniform float enable_pulse;
 
@@ -25,6 +25,16 @@ uniform float shadow_amount;   // lift shadow [0..1], 0 = off
 uniform float backdrop_mode;   // 0 = none, 1 = pill, 2 = glass, 3 = squircle
 uniform float4 bg_color;       // straight rgba of the pill / glass / squircle tint
 uniform float layer_opacity;   // [0..1]
+
+// Live glass (glass panel, crystal letters): the scene under the source, without the source
+uniform texture2d scene_bg;
+uniform float4x4 local_to_scene; // source px -> scene px
+uniform float2 scene_size;       // scene px
+uniform float2 heading_origin;   // where this heading texture sits in the source (source px)
+uniform float px_scale;          // source px per scene px
+uniform float glass_live;        // 1 = scene_bg holds the scene, 0 = nothing behind (fake glass)
+uniform float glass_blur;        // scene px
+uniform float glass_refraction;  // scene px
 
 sampler_state def_sampler {
 	Filter   = Linear;
@@ -155,9 +165,10 @@ float4 PSDrawFx(VertInOut vert_in) : TARGET
 		col = float4(ink_color.rgb * ring, ring);
 	}
 
-	if (color_mode > 1.5) {
+	// Crystal (3) keeps the glyphs as they are: the composite pass turns them into glass
+	if (color_mode > 1.5 && color_mode < 2.5) {
 		col.rgb = sample_aurora(u - time_cycles) * col.a;
-	} else if (color_mode > 0.5) {
+	} else if (color_mode > 0.5 && color_mode < 1.5) {
 		col.rgb = sample_rainbow(u - time_cycles) * col.a;
 	}
 
@@ -243,6 +254,200 @@ float sd_squircle(float2 p, float2 half_size, float r, float n)
 	return max(q.x, q.y) - r;
 }
 
+// ------------------------------------------------------------------------------------------------
+// Live glass, ported from live-glass.effect (which comes from liquid-glass-forma.shader).
+// p is always a pixel of this heading texture; heading_origin + p is the source pixel and
+// local_to_scene takes it to the scene. Settings are in scene px, px_scale brings them to source px.
+
+// The scene under a pixel of the heading
+float3 scene_at(float2 p)
+{
+	// OBS sends matrix4 as columns: the matrix goes on the left
+	float2 s = mul(local_to_scene, float4(heading_origin + p, 0.0, 1.0)).xy;
+	return scene_bg.SampleLevel(def_sampler, s / max(scene_size, float2(1.0, 1.0)), 0.0).rgb;
+}
+
+// Scene blur: 32 samples on a spiral with gaussian weights, radius in heading px
+float3 scene_blur(float2 p, float radius_px, float rot_offset, float t_offset)
+{
+	float3 res = scene_at(p);
+	if (radius_px >= 0.5) {
+		float3 acc = float3(0.0, 0.0, 0.0);
+		float w_sum = 0.0;
+		float fi = 0.0;
+		for (int i = 0; i < 32; i++) {
+			float a = fi * 2.39996323 + rot_offset;
+			float t = sqrt((fi + t_offset) / 32.0);
+			float w = exp(-2.5 * t * t);
+			acc += scene_at(p + float2(cos(a), sin(a)) * (t * radius_px)) * w;
+			w_sum += w;
+			fi += 1.0;
+		}
+		res = acc / w_sum;
+	}
+	return res;
+}
+
+// Glass color at p: n = outward normal, edge = 1 at the rim and 0 on the flat part.
+// Fixed look from Live Glass defaults: dispersion 0.25, saturation 1.3, light at 135 degrees,
+// back light 0.4, highlight 0.8.
+float3 glass_shade(float2 p, float2 n, float edge, float3 tint, float tint_k)
+{
+	float lens = edge * edge;
+	float2 disp = n * (glass_refraction * px_scale * lens);
+	float blur = glass_blur * px_scale;
+
+	float ign = frac(52.9829189 * frac(dot(floor(p), float2(0.06711056, 0.00583715))));
+	float rot = ign * 6.2831853;
+	float t_off = frac(ign * 7.0);
+
+	float3 col;
+	if (length(disp) / max(px_scale, 0.0001) * 0.25 < 0.15) {
+		col = scene_blur(p + disp, blur, rot, t_off);
+	} else {
+		col.r = scene_blur(p + disp * 1.25, blur, rot, t_off).r;
+		col.g = scene_blur(p + disp, blur, rot, t_off).g;
+		col.b = scene_blur(p + disp * 0.75, blur, rot, t_off).b;
+	}
+
+	float lum = dot(col, float3(0.2126, 0.7152, 0.0722));
+	col = lerp(float3(lum, lum, lum), col, 1.3);
+	col = lerp(col, tint, tint_k);
+
+	float2 L = float2(-0.70710678, -0.70710678);
+	float facing = max(dot(n, L), 0.0) + 0.4 * max(dot(n, -L), 0.0);
+	float rim = pow(edge, 4.0) * facing;
+	float glint = smoothstep(0.85, 1.0, edge);
+	col += 0.8 * (rim * 0.45 + glint * 0.2 * (0.4 + facing));
+	return saturate(col);
+}
+
+// Glass panel: the rounded box gives distance and normal directly, no sampling of a shape
+float4 live_glass_panel(float2 px, float2 p, float2 half_size)
+{
+	float r = min(half_size.y * 0.6, 28.0);
+	float d = sd_round_box(p, half_size, r);
+	float cov = saturate(0.5 - d);
+	float shadow = saturate(1.0 - d / 14.0) * step(0.0, d) * 0.22;
+	if (cov <= 0.0)
+		return float4(0.0, 0.0, 0.0, shadow);
+
+	float2 e = float2(1.0, 0.0);
+	float2 g = float2(sd_round_box(p + e.xy, half_size, r) - sd_round_box(p - e.xy, half_size, r),
+			  sd_round_box(p + e.yx, half_size, r) - sd_round_box(p - e.yx, half_size, r));
+	float2 n = g / max(length(g), 0.0001);
+	float bevel = max(min(half_size.y * 0.5, 40.0), 2.0);
+	float edge = 1.0 - saturate(-d / bevel);
+
+	float3 col = glass_shade(px, n, edge, bg_color.rgb, 0.3 * bg_color.a);
+	float4 glass = float4(col * cov, cov);
+	return glass + float4(0.0, 0.0, 0.0, shadow) * (1.0 - glass.a);
+}
+
+// Glyph coverage without the layer opacity, so the 0.5 edge test does not move with it
+float glyph_shape(float2 uv)
+{
+	return saturate(image.SampleLevel(def_sampler, uv, 0.0).a / max(layer_opacity, 0.001));
+}
+
+// Distance to the glyph edge with 12 rays (bevelRays in live-glass.effect): outward normal (xy)
+// and distance in px (z). No facets on curved strokes.
+float3 glyph_bevel(float2 uv, float radius_px, float2 texel)
+{
+	float step_len = radius_px * 0.25;
+	float kd = 0.04 * radius_px + 1.0;
+	float kn = 0.15 * radius_px + 1.0;
+	float r_min = radius_px;
+	float d_acc = 0.0;
+	float wd_sum = 0.0;
+	float2 n_acc = float2(0.0, 0.0);
+	float fk = 0.0;
+
+	for (int k = 0; k < 12; k++) {
+		float a = (fk + 0.5) * 0.52359878;
+		float2 u = float2(cos(a), sin(a));
+		float2 dir = u * texel;
+		float lo = 0.0;
+		float hi = radius_px;
+		float s_lo = 1.0;
+		float s_hi = 0.0;
+		float prev = 1.0;
+		bool found = false;
+		float fj = 1.0;
+		for (int j = 0; j < 4; j++) {
+			if (!found) {
+				float s = glyph_shape(uv + dir * (step_len * fj));
+				if (s < 0.5) {
+					found = true;
+					lo = step_len * (fj - 1.0);
+					hi = step_len * fj;
+					s_lo = prev;
+					s_hi = s;
+				}
+				prev = s;
+			}
+			fj += 1.0;
+		}
+		float r = radius_px;
+		if (found) {
+			for (int b = 0; b < 4; b++) {
+				float mid = 0.5 * (lo + hi);
+				float s = glyph_shape(uv + dir * mid);
+				if (s >= 0.5) {
+					lo = mid;
+					s_lo = s;
+				} else {
+					hi = mid;
+					s_hi = s;
+				}
+			}
+			r = lo + (hi - lo) * saturate((s_lo - 0.5) / max(s_lo - s_hi, 0.0001));
+		}
+
+		if (r < r_min) {
+			d_acc *= exp(-(r_min - r) / kd);
+			wd_sum *= exp(-(r_min - r) / kd);
+			n_acc *= exp(-(r_min - r) / kn);
+			r_min = r;
+		}
+		float wd = exp(-(r - r_min) / kd);
+		d_acc += wd * r;
+		wd_sum += wd;
+		if (found)
+			n_acc += u * exp(-(r - r_min) / kn);
+		fk += 1.0;
+	}
+	float2 n = n_acc / max(length(n_acc), 0.0001);
+	return float3(n.x, n.y, d_acc / wd_sum);
+}
+
+// Crystal: the glyphs (after geometry, hollow and pulse) become glass tinted with the text color.
+// a = coverage of the pass 1 pixel, already with layer opacity and pulse. Premultiplied.
+float4 crystal_color(float2 uv, float a)
+{
+	if (a <= 0.001)
+		return float4(0.0, 0.0, 0.0, 0.0);
+
+	float2 texel = 1.0 / max(tex_size, float2(1.0, 1.0));
+	float ink_h = (ink_bounds.w > 0.0) ? ink_bounds.w * tex_size.y : content_bounds.w * tex_size.y * 0.7;
+	float bevel = clamp(ink_h * 0.07, 2.0, 14.0);
+	float3 b = glyph_bevel(uv, bevel, texel);
+	float edge = 1.0 - saturate(b.z / bevel);
+
+	if (glass_live > 0.5) {
+		float3 col = glass_shade(uv * tex_size, b.xy, edge, ink_color.rgb, 0.3);
+		return float4(col * a, a);
+	}
+
+	// Nothing behind (dock preview, projector of the source alone): pale glass with a lit rim
+	float3 tint = lerp(float3(1.0, 1.0, 1.0), ink_color.rgb, 0.5);
+	float2 L = float2(-0.70710678, -0.70710678);
+	float facing = max(dot(b.xy, L), 0.0) + 0.4 * max(dot(b.xy, -L), 0.0);
+	float rim = saturate(pow(edge, 3.0) * (0.5 + facing));
+	float k = lerp(0.35, 1.0, rim);
+	return float4(lerp(tint, float3(1.0, 1.0, 1.0), rim) * k * a, k * a);
+}
+
 // Pill / glass / squircle panel behind the glyphs (premultiplied)
 float4 backdrop_color(float2 uv)
 {
@@ -272,6 +477,9 @@ float4 backdrop_color(float2 uv)
 		float a = bg_color.a * cov;
 		return float4(bg_color.rgb * a, a);
 	}
+
+	if (glass_live > 0.5)
+		return live_glass_panel(px, p, half_size);
 
 	// Fake frosted glass: light tint, grain, top sheen, bright rim and a soft drop shadow
 	float r = min(half_size.y * 0.6, 28.0);
@@ -337,7 +545,9 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 	float blur_lift = sum_lift / max(wsum_lift, 0.0001);
 
 	float4 fg = image.Sample(def_sampler, uv);
-	if (light_mode > 1.5) {
+	if (color_mode > 2.5) {
+		fg = crystal_color(uv, fg.a);
+	} else if (light_mode > 1.5) {
 		// Neon tube: whitened core
 		fg.rgb = lerp(fg.rgb, float3(fg.a, fg.a, fg.a), 0.5);
 	}
@@ -354,9 +564,9 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 		if (light_mode > 1.5) {
 			float u = heading_u(uv);
 			gc = ink_color.rgb;
-			if (color_mode > 1.5)
+			if (color_mode > 1.5 && color_mode < 2.5)
 				gc = sample_aurora(u - time_cycles);
-			else if (color_mode > 0.5)
+			else if (color_mode > 0.5 && color_mode < 1.5)
 				gc = sample_rainbow(u - time_cycles);
 		}
 		result += float4(gc * a_glow, a_glow) * (1.0 - result.a);
@@ -376,7 +586,9 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 		result += float4(0.0, 0.0, 0.0, sa) * (1.0 - result.a);
 	}
 
-	result += backdrop_color(uv) * layer_opacity * (1.0 - result.a);
+	// Skipped under opaque pixels: the live glass panel is the most expensive part
+	if (result.a < 0.999)
+		result += backdrop_color(uv) * layer_opacity * (1.0 - result.a);
 	return result;
 }
 

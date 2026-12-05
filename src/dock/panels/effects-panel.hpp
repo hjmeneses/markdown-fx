@@ -33,7 +33,7 @@ class CardButton;
 class ColorSwatch;
 
 // "Efectos" tab: square cards that combine like the {fx=...} chain (one card per group: wavy|glitch,
-// rainbow|aurora, glow|neon, pill|glass|squircle), and below them only the controls of the effect last touched.
+// rainbow|aurora|crystal, glow|neon, pill|glass|squircle), and below them only the controls of the effect last touched.
 class EffectsPanel final : public QWidget {
 	Q_OBJECT
 
@@ -44,6 +44,7 @@ public:
 		Glitch,
 		Rainbow,
 		Aurora,
+		Crystal,
 		Hollow,
 		Pulse,
 		Echo,
@@ -88,7 +89,7 @@ private:
 	QLabel *hint_ = nullptr;
 	QLabel *focus_title_ = nullptr;
 	QWidget *sliders_box_ = nullptr;
-	SliderRow amp_, freq_, speed_, glow_, glitch_, stroke_, echo_, shadow_, bg_alpha_;
+	SliderRow amp_, freq_, speed_, glow_, glitch_, stroke_, echo_, shadow_, bg_alpha_, blur_, refraction_;
 	QWidget *bg_row_ = nullptr;
 	ColorSwatch *bg_swatch_ = nullptr;
 };

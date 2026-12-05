@@ -29,18 +29,21 @@ enum class ColorFx : int {
 	None = 0,
 	Rainbow = 1,
 	Aurora = 2,
+	Crystal = 3, // letters made of glass that refract the scene under the source (live-glass)
 };
 
 enum class BackdropFx : int {
 	None = 0,
-	Pill = 1,     // rounded solid background behind the ink
-	Glass = 2,    // frosted translucent panel (fake glass: tint + grain + highlight, no backdrop blur)
+	Pill = 1, // rounded solid background behind the ink
+	// Glass panel: refracts and blurs the scene under the source (live-glass); where there is no
+	// scene behind (dock preview, projector of the source alone) it falls back to a frosted tint
+	Glass = 2,
 	Squircle = 3, // solid background with superellipse corners (shape from obs-squircle)
 };
 
 // Effect chain of a heading, in its fixed order (one effect per group):
 //   rank 0 geometry: wavy | glitch
-//   rank 1 color:    rainbow | aurora
+//   rank 1 color:    rainbow | aurora | crystal
 //   rank 2 hollow    (outline only)
 //   rank 3 pulse
 //   rank 4 echo      (trailing copies)
@@ -72,6 +75,8 @@ struct FxConfig {
 	float echo = 10.0f;        // [0, 64] px distance between echo copies
 	float shadow = 0.5f;       // [0, 1] lift shadow strength
 	uint32_t bg = 0x000000B3u; // 0xRRGGBBAA pill / glass / squircle tint
+	float blur = 10.0f;        // [0, 40] scene px, glass and crystal
+	float refraction = 40.0f;  // [-100, 100] scene px bent at the bevel, glass and crystal
 
 	bool active() const
 	{
@@ -84,12 +89,19 @@ struct FxConfig {
 		       int(has_pulse) + int(has_echo) + int(has_glow) + int(has_neon) + int(has_lift) +
 		       int(backdrop != BackdropFx::None);
 	}
-	bool animated() const { return has_wavy || has_glitch || color_fx != ColorFx::None || has_pulse; }
+	bool animated() const
+	{
+		return has_wavy || has_glitch || color_fx == ColorFx::Rainbow || color_fx == ColorFx::Aurora ||
+		       has_pulse;
+	}
 	// Needs the offscreen passes (blur / composite) instead of a single direct draw
 	bool needs_composite() const
 	{
-		return ((has_glow || has_neon) && glow > 0.0f) || has_lift || has_echo || backdrop != BackdropFx::None;
+		return ((has_glow || has_neon) && glow > 0.0f) || has_lift || has_echo ||
+		       backdrop != BackdropFx::None || color_fx == ColorFx::Crystal;
 	}
+	// Reads the scene under the source (glass panel or crystal letters)
+	bool needs_scene() const { return color_fx == ColorFx::Crystal || backdrop == BackdropFx::Glass; }
 
 	bool operator==(const FxConfig &) const = default;
 };
