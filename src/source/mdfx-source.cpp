@@ -736,7 +736,9 @@ void draw_trace(MdfxSource *ctx, GpuHeading &h, float dx, float dy, float opacit
 	gs_load_indexbuffer(nullptr);
 	set_f("head", h.time_cycles - std::floor(h.time_cycles));
 	set_f("looping", 1.0f);
-	set_f("stagger", 0.0f);
+	// Each outline's light starts 1/N of a turn after the previous one (outlines come in reading order):
+	// a wave across the letters, and the lights never all pass the dense strokes at once (a white flash)
+	set_f("stagger", 1.0f / static_cast<float>(std::max<size_t>(1, h.trace_strips.size())));
 	set_f("trail", h.fx.trail);
 	set_f("residual", 0.15f);
 	set_f("line_width", lw);
@@ -791,7 +793,10 @@ void draw_trace(MdfxSource *ctx, GpuHeading &h, float dx, float dy, float opacit
 	gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), core);
 	gs_effect_set_texture(gs_effect_get_param_by_name(e, "glow"), glow);
 	gs_effect_set_vec4(gs_effect_get_param_by_name(e, "glow_color"), &glow_col);
-	set_f("glow_gain", glow == core ? 0.0f : 1.5f * 2.5066f * sigma / (lw + 1.0f));
+	// Small headings: the counters are a few px wide and the glow of the strokes around fills them, so
+	// the glow fades down to 40% under 160 px of heading height
+	const float small = std::clamp(static_cast<float>(h.content_h) / 160.0f, 0.4f, 1.0f);
+	set_f("glow_gain", glow == core ? 0.0f : 1.5f * 2.5066f * sigma / (lw + 1.0f) * small);
 	set_f("opacity", opacity);
 	gs_blend_state_push();
 	gs_enable_blending(true);
