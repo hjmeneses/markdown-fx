@@ -135,6 +135,8 @@ target_sources(
     src/render/layered-render.cpp
     src/render/render-worker.hpp
     src/render/render-worker.cpp
+    src/render/split-text.hpp
+    src/render/split-text.cpp
 )
 
 set_target_properties_plugin(${CMAKE_PROJECT_NAME} PROPERTIES OUTPUT_NAME ${_name})

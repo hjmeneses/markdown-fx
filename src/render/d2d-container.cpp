@@ -18,6 +18,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "html-rasterizer.hpp"
 #include "layered-render.hpp"
+#include "split-text.hpp"
 
 #include "fonts/font-registry.hpp"
 
@@ -299,6 +300,13 @@ public:
 	}
 
 	void delete_font(litehtml::uint_ptr hFont) override { delete reinterpret_cast<D2DFont *>(hFont); }
+
+	// litehtml's split_text truncates characters past U+FFFF on Windows (see split-text.hpp)
+	void split_text(const char *text, const std::function<void(const char *)> &on_word,
+			const std::function<void(const char *)> &on_space) override
+	{
+		split_text_utf8(text, on_word, on_space);
+	}
 
 	int text_width(const char *text, litehtml::uint_ptr hFont) override
 	{
