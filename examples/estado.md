@@ -2,6 +2,6 @@
 
 | Servicio | Estado |
 |---|---|
-| Stream | **en vivo** |
-| Chat | activo |
-| Música | baja |
+| Stream | 🟢 en vivo |
+| Chat | 🟢 activo |
+| Música | 🟡 baja |

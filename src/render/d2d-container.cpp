@@ -98,6 +98,48 @@ std::string trim_quotes_and_space(const std::string &s)
 	return s.substr(b, e - b);
 }
 
+// Emoji and the code points that join or modify them (ZWJ, variation selectors, skin tones, tags)
+bool is_emoji_code_point(uint32_t c)
+{
+	return (c >= 0x1F000 && c <= 0x1FAFF) || (c >= 0x2600 && c <= 0x27BF) || (c >= 0x2300 && c <= 0x23FF) ||
+	       (c >= 0x2B00 && c <= 0x2BFF) || c == 0x200D || (c >= 0xFE00 && c <= 0xFE0F) ||
+	       (c >= 0xE0020 && c <= 0xE007F) || c == 0x20E3 || c == 0x00A9 || c == 0x00AE || c == 0x203C ||
+	       c == 0x2049 || c == 0x2122 || c == 0x2139 || (c >= 0x2194 && c <= 0x21AA) || c == 0x24C2 ||
+	       (c >= 0x25AA && c <= 0x25FE) || c == 0x3030 || c == 0x303D || c == 0x3297 || c == 0x3299;
+}
+
+// Emoji fonts (Segoe UI Emoji) only come in one weight and style: asked for bold or italic, DirectWrite
+// simulates it, which widens the color glyph past the box it paints in and cuts its top and right.
+// Emoji runs get the font's own weight and style.
+void plain_emoji(IDWriteTextLayout *layout, const std::wstring &w)
+{
+	UINT32 start = 0, len = 0;
+	auto flush = [&] {
+		if (len) {
+			layout->SetFontWeight(DWRITE_FONT_WEIGHT_NORMAL, {start, len});
+			layout->SetFontStyle(DWRITE_FONT_STYLE_NORMAL, {start, len});
+		}
+		len = 0;
+	};
+	for (UINT32 i = 0; i < w.size();) {
+		uint32_t c = w[i];
+		UINT32 n = 1;
+		if (c >= 0xD800 && c <= 0xDBFF && i + 1 < w.size() && w[i + 1] >= 0xDC00 && w[i + 1] <= 0xDFFF) {
+			c = 0x10000 + ((c - 0xD800) << 10) + (w[i + 1] - 0xDC00);
+			n = 2;
+		}
+		if (is_emoji_code_point(c)) {
+			if (!len)
+				start = i;
+			len += n;
+		} else {
+			flush();
+		}
+		i += n;
+	}
+	flush();
+}
+
 std::wstring map_generic_family(const std::string &name)
 {
 	std::string lower = name;
@@ -323,6 +365,7 @@ public:
 								 font->format.Get(), 100000.0f, 100000.0f, &layout);
 		if (FAILED(hr) || !layout)
 			return 0;
+		plain_emoji(layout.Get(), wtext);
 
 		DWRITE_TEXT_METRICS metrics = {};
 		if (FAILED(layout->GetMetrics(&metrics)))
@@ -350,6 +393,7 @@ public:
 								 font->format.Get(), max_w, max_h, &layout);
 		if (FAILED(hr) || !layout)
 			return;
+		plain_emoji(layout.Get(), wtext);
 
 		const DWRITE_TEXT_RANGE full_range = {0, static_cast<UINT32>(wtext.size())};
 		if (font->decoration & litehtml::font_decoration_underline)

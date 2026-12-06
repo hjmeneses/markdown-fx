@@ -85,7 +85,7 @@
       "kind": "markdown",
       "content": {
         "mode": "embedded",
-        "markdown": "## Estado {fx=neon+flare glow=0.4}\n\n| Servicio | Estado |\n|---|---|\n| Stream | **en vivo** |\n| Chat | activo |\n| Música | baja |"
+        "markdown": "## Estado {fx=neon+flare glow=0.4}\n\n| Servicio | Estado |\n|---|---|\n| Stream | 🟢 en vivo |\n| Chat | 🟢 activo |\n| Música | 🟡 baja |"
       },
       "id": "l3",
       "locked": false,
