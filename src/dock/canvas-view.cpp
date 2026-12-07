@@ -33,7 +33,10 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <QPainter>
 #include <QRegularExpression>
 #include <QResizeEvent>
+#include <QTextBlock>
 #include <QTextBlockFormat>
+#include <QTextBoundaryFinder>
+#include <QTextLayout>
 #include <QTextCursor>
 #include <QTextDocument>
 #include <QTextOption>
@@ -185,8 +188,104 @@ void LayerItem::setPose(const LayerPose &pose)
 	update();
 }
 
+void LayerItem::setupDocument(QTextDocument &doc) const
+{
+	doc.setDocumentMargin(0.0);
+	doc.setTextWidth(layer_.rect.width);
+	doc.setHtml(preview_markdown_text(layer_));
+	if (layer_.style.align == "justify") {
+		// Qt's CSS parser drops "text-align: justify"; set it on the blocks directly.
+		QTextCursor cur(&doc);
+		cur.select(QTextCursor::Document);
+		QTextBlockFormat bf;
+		bf.setAlignment(Qt::AlignJustify);
+		cur.mergeBlockFormat(bf);
+	}
+}
+
+// The text drawn once into an image (at about the zoom of the view) and its words as laid out:
+// every frame of the preview only cuts the image into pieces.
+void LayerItem::buildPieceCache()
+{
+	QTextDocument doc;
+	setupDocument(doc);
+	const qreal zoom = view_ ? std::clamp(view_->transform().m11() * 2.0, 0.25, 2.0) : 1.0;
+	const QSize size(std::max(1, static_cast<int>(std::ceil(layer_.rect.width * zoom))),
+			 std::max(1, static_cast<int>(std::ceil(layer_.rect.height * zoom))));
+	piece_img_ = QImage(size, QImage::Format_ARGB32_Premultiplied);
+	piece_img_.fill(Qt::transparent);
+	{
+		QPainter p(&piece_img_);
+		p.setRenderHints(QPainter::Antialiasing | QPainter::TextAntialiasing);
+		p.scale(zoom, zoom);
+		doc.drawContents(&p, QRectF(0.0, 0.0, layer_.rect.width, layer_.rect.height));
+	}
+	piece_img_.setDevicePixelRatio(zoom);
+
+	// Words: runs of non-space characters on each line, letters at grapheme borders
+	piece_runs_.clear();
+	auto *dl = doc.documentLayout();
+	for (QTextBlock block = doc.begin(); block.isValid(); block = block.next()) {
+		const QTextLayout *tl = block.layout();
+		if (!tl)
+			continue;
+		const QPointF origin = dl->blockBoundingRect(block).topLeft();
+		const QString text = block.text();
+		for (int li = 0; li < tl->lineCount(); ++li) {
+			const QTextLine line = tl->lineAt(li);
+			const int end = line.textStart() + line.textLength();
+			int i = line.textStart();
+			while (i < end) {
+				while (i < end && text.at(i).isSpace())
+					++i;
+				const int start = i;
+				while (i < end && !text.at(i).isSpace())
+					++i;
+				if (i <= start)
+					continue;
+				TextRun run;
+				const qreal x0 = line.cursorToX(start);
+				const qreal x1 = line.cursorToX(i);
+				run.x = static_cast<float>(origin.x() + std::min(x0, x1));
+				run.y = static_cast<float>(origin.y() + line.y());
+				run.w = static_cast<float>(std::abs(x1 - x0));
+				run.h = static_cast<float>(line.height());
+				QTextBoundaryFinder bf(QTextBoundaryFinder::Grapheme, text.mid(start, i - start));
+				for (int b = bf.toNextBoundary(); b > 0 && b < i - start; b = bf.toNextBoundary())
+					run.cuts.push_back(static_cast<float>(origin.x() + line.cursorToX(start + b)));
+				piece_runs_.push_back(std::move(run));
+			}
+		}
+	}
+}
+
+void LayerItem::setPieces(const LayerAnim &anim, bool entering, double elapsed)
+{
+	if (!pieces_) {
+		// The pieces move past the layer box: a larger bounding rect while they play
+		prepareGeometryChange();
+		pieces_ = true;
+		setOpacity(1.0);
+		setTransform(QTransform());
+		setGraphicsEffect(nullptr);
+		buildPieceCache();
+	}
+	posed_ = true;
+	pose_ = LayerPose{};
+	piece_anim_ = anim;
+	piece_entering_ = entering;
+	piece_elapsed_ = elapsed;
+	update();
+}
+
 void LayerItem::clearPose()
 {
+	if (pieces_) {
+		prepareGeometryChange();
+		pieces_ = false;
+		piece_img_ = QImage();
+		piece_runs_.clear();
+	}
 	if (!posed_)
 		return;
 	posed_ = false;
@@ -257,7 +356,8 @@ LayerItem::Handle LayerItem::hitHandle(const QPointF &local_pos) const
 
 QRectF LayerItem::boundingRect() const
 {
-	const qreal m = handleHalfSize() * 2.2;
+	// While the pieces play they can travel up to 400 px (slide) or grow (pop) past the box
+	const qreal m = pieces_ ? 420.0 : handleHalfSize() * 2.2;
 	return QRectF(-m, -m, layer_.rect.width + m * 2.0, layer_.rect.height + m * 2.0);
 }
 
@@ -265,6 +365,35 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 {
 	const QRectF box(0.0, 0.0, layer_.rect.width, layer_.rect.height);
 	const qreal inv_scale = view_ ? (1.0 / std::max<qreal>(0.05, view_->transform().m11())) : 1.0;
+
+	if (pieces_) {
+		// Each line, word or letter cut from the image and drawn with its own pose (no blur here)
+		const std::vector<AnimRect> cells = anim_cells(piece_runs_, anim_effective_unit(piece_anim_),
+							       AnimRect{0.0f, 0.0f, static_cast<float>(box.width()),
+									static_cast<float>(box.height())});
+		const qreal zoom = piece_img_.devicePixelRatio();
+		for (size_t i = 0; i < cells.size(); ++i) {
+			const AnimRect &c = cells[i];
+			const LayerPose pose =
+				anim_unit_pose(piece_anim_, piece_entering_, piece_elapsed_, i, cells.size(), c.w, c.h);
+			if (pose.alpha <= 0.0f || pose.scale <= 0.0f || pose.reveal <= 0.0f)
+				continue;
+			const QRectF cell(c.x, c.y, c.w, c.h);
+			painter->save();
+			painter->setOpacity(std::clamp(layer_.opacity, 0.05, 1.0) *
+					    std::clamp(static_cast<qreal>(pose.alpha), 0.0, 1.0));
+			painter->translate(cell.center().x() + pose.tx, cell.center().y() + pose.ty);
+			painter->scale(pose.scale, pose.scale);
+			painter->translate(-cell.center());
+			QRectF clip = cell;
+			clip.setWidth(cell.width() * std::clamp(static_cast<qreal>(pose.reveal), 0.0, 1.0));
+			painter->setClipRect(clip);
+			const QRectF src(cell.x() * zoom, cell.y() * zoom, cell.width() * zoom, cell.height() * zoom);
+			painter->drawImage(cell, piece_img_, src);
+			painter->restore();
+		}
+		return;
+	}
 
 	painter->save();
 	painter->setOpacity(std::clamp(layer_.opacity, 0.05, 1.0));
@@ -296,17 +425,7 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	} else {
 		// Render lightweight HTML preview inside layer rect
 		QTextDocument doc;
-		doc.setDocumentMargin(0.0);
-		doc.setTextWidth(layer_.rect.width);
-		doc.setHtml(preview_markdown_text(layer_));
-		if (layer_.style.align == "justify") {
-			// Qt's CSS parser drops "text-align: justify"; set it on the blocks directly.
-			QTextCursor cur(&doc);
-			cur.select(QTextCursor::Document);
-			QTextBlockFormat bf;
-			bf.setAlignment(Qt::AlignJustify);
-			cur.mergeBlockFormat(bf);
-		}
+		setupDocument(doc);
 		doc.drawContents(painter, box);
 	}
 	painter->restore();
@@ -544,7 +663,10 @@ void CanvasView::tickAnimation()
 		const Layer &l = item->layer();
 		const LayerAnim &a = anim_entering_ ? l.anim_in : l.anim_out;
 		total = std::max(total, a.end());
-		item->setPose(anim_pose(a, anim_entering_, elapsed, l.rect.width, l.rect.height));
+		if (a.active() && anim_effective_unit(a) != AnimUnit::Layer)
+			item->setPieces(a, anim_entering_, elapsed);
+		else
+			item->setPose(anim_pose(a, anim_entering_, elapsed, l.rect.width, l.rect.height));
 	}
 	// After an exit the empty canvas stays a moment, then everything comes back
 	if (elapsed > total + (anim_entering_ ? 0.3 : 0.7))

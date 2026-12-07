@@ -21,6 +21,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "model/composition.hpp"
 
 #include <QElapsedTimer>
+#include <QImage>
 #include <QGraphicsObject>
 #include <QGraphicsScene>
 #include <QGraphicsView>
@@ -32,6 +33,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 class QGraphicsLineItem;
 class QGraphicsRectItem;
+
+class QTextDocument;
 
 namespace mdfx {
 
@@ -64,6 +67,8 @@ public:
 
 	// Animation preview: draws the layer with this pose (no frame, tag or handles) until clearPose()
 	void setPose(const LayerPose &pose);
+	// Same, for an animation by line, word or letter: each piece of the text with its own pose
+	void setPieces(const LayerAnim &anim, bool entering, double elapsed);
 	void clearPose();
 
 	QRectF boundingRect() const override;
@@ -80,6 +85,8 @@ private:
 	Handle hitHandle(const QPointF &local_pos) const;
 	QRectF handleRect(Handle h) const;
 	qreal handleHalfSize() const;
+	void setupDocument(QTextDocument &doc) const;
+	void buildPieceCache();
 
 	std::string id_;
 	Layer layer_;
@@ -88,6 +95,13 @@ private:
 	CanvasView *view_ = nullptr;
 	bool posed_ = false;
 	LayerPose pose_;
+	// Animation by pieces: the text drawn once into an image, its words as laid out, the moment
+	bool pieces_ = false;
+	LayerAnim piece_anim_;
+	bool piece_entering_ = true;
+	double piece_elapsed_ = 0.0;
+	QImage piece_img_;
+	std::vector<TextRun> piece_runs_;
 
 	// Drag / resize state
 	bool dragging_ = false;

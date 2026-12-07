@@ -45,6 +45,80 @@ void isolate_element(const litehtml::element::ptr &root, const litehtml::element
 		p->css_w().set_visibility(litehtml::visibility_visible);
 }
 
+// Byte offsets where a new letter starts in UTF-8 text. Combining marks, variation selectors, skin
+// tones, tag characters and whatever follows a zero-width joiner stay with the letter before them,
+// so 👍🏽 or 👨‍👩‍👧 count as one.
+std::vector<size_t> letter_starts(const std::string &s)
+{
+	std::vector<size_t> starts;
+	bool after_zwj = false;
+	for (size_t i = 0; i < s.size();) {
+		const auto c = static_cast<unsigned char>(s[i]);
+		size_t len = 1;
+		char32_t cp = c;
+		if (c >= 0xF0) {
+			len = 4;
+			if (i + 3 < s.size())
+				cp = ((c & 0x07u) << 18) | ((s[i + 1] & 0x3Fu) << 12) | ((s[i + 2] & 0x3Fu) << 6) |
+				     (s[i + 3] & 0x3Fu);
+		} else if (c >= 0xE0) {
+			len = 3;
+			if (i + 2 < s.size())
+				cp = ((c & 0x0Fu) << 12) | ((s[i + 1] & 0x3Fu) << 6) | (s[i + 2] & 0x3Fu);
+		} else if (c >= 0xC0) {
+			len = 2;
+			if (i + 1 < s.size())
+				cp = ((c & 0x1Fu) << 6) | (s[i + 1] & 0x3Fu);
+		}
+		const bool joins = after_zwj || (cp >= 0x0300 && cp <= 0x036F) || cp == 0x200D ||
+				   (cp >= 0xFE00 && cp <= 0xFE0F) || (cp >= 0x1F3FB && cp <= 0x1F3FF) ||
+				   (cp >= 0xE0020 && cp <= 0xE007F) || cp == 0x20E3;
+		if (!joins || starts.empty())
+			starts.push_back(i);
+		after_zwj = cp == 0x200D;
+		i += len;
+	}
+	return starts;
+}
+
+// Every word of the laid out document (spaces left out), in document order, with the borders
+// between its letters measured with the word's own font.
+void collect_runs(litehtml::document_container &container, const litehtml::element::ptr &el, std::vector<TextRun> &out)
+{
+	if (!el || el->css().get_display() == litehtml::display_none)
+		return;
+	if (el->is_text()) {
+		if (el->is_white_space() || el->is_space())
+			return;
+		std::string text;
+		el->get_text(text);
+		const litehtml::position pos = el->get_placement();
+		if (text.empty() || pos.width <= 0 || pos.height <= 0)
+			return;
+		TextRun run;
+		run.x = static_cast<float>(pos.x);
+		run.y = static_cast<float>(pos.y);
+		run.w = static_cast<float>(pos.width);
+		run.h = static_cast<float>(pos.height);
+		const auto starts = letter_starts(text);
+		if (starts.size() > 1) {
+			const auto font = el->css().get_font();
+			const int total = font ? container.text_width(text.c_str(), font) : 0;
+			for (size_t k = 1; k < starts.size(); ++k) {
+				const double frac =
+					total > 0 ? container.text_width(text.substr(0, starts[k]).c_str(), font) /
+							    static_cast<double>(total)
+						  : static_cast<double>(k) / static_cast<double>(starts.size());
+				run.cuts.push_back(run.x + static_cast<float>(std::clamp(frac, 0.0, 1.0)) * run.w);
+			}
+		}
+		out.push_back(std::move(run));
+		return;
+	}
+	for (const auto &ch : el->children())
+		collect_runs(container, ch, out);
+}
+
 } // namespace
 
 void measure_ink(HeadingSurface &surf)
@@ -138,6 +212,9 @@ bool render_layered_document(litehtml::document_container &container, const Mark
 		return false;
 
 	doc->render(static_cast<int>(width));
+
+	out.runs.clear();
+	collect_runs(container, doc->root(), out.runs);
 
 	struct FoundHeading {
 		const HeadingAnnotation *ann = nullptr;

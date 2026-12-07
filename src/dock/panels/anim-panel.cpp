@@ -68,9 +68,14 @@ const char *kind_key(AnimKind k)
 		return "Dock.Anim.Wipe";
 	case AnimKind::Blur:
 		return "Dock.Anim.Blur";
+	case AnimKind::Type:
+		return "Dock.Anim.Type";
 	}
 	return "";
 }
+
+constexpr std::array<const char *, kAnimUnitCount> kUnitKeys = {"Dock.Anim.ByLayer", "Dock.Anim.ByLine",
+								"Dock.Anim.ByWord", "Dock.Anim.ByLetter"};
 
 // The card plays its animation as on a 400 x 160 layer, scaled down to the card
 constexpr double kCardLayerW = 400.0;
@@ -78,12 +83,20 @@ constexpr double kCardLayerH = 160.0;
 constexpr double kCardAnimSec = 0.9;
 constexpr double kCardLoopSec = 1.9; // animation, then a pause in the final state
 
-// "Ag" in the card with a pose: moved, scaled, faded, wiped; the blur is drawn as soft copies
-void paint_posed_ag(QPainter &p, const QRectF &area, const LayerPose &pose)
+QFont card_font(const QRectF &area)
 {
-	const double s = area.width() / kCardLayerW;
 	QFont f = font_for_family(QStringLiteral("Segoe UI"), 800, false);
 	f.setPixelSize(std::max(8, static_cast<int>(area.height() * 0.5)));
+	return f;
+}
+
+// "Ag" in the card with a pose: moved, scaled, faded, wiped; the blur is drawn as soft copies.
+// text / area: one letter in its own box when the card shows an animation by letter.
+void paint_posed_ag(QPainter &p, const QRectF &area, const LayerPose &pose, const QString &text = QStringLiteral("Ag"),
+		    double scale_ref = 0.0)
+{
+	const double s = (scale_ref > 0.0 ? scale_ref : area.width()) / kCardLayerW;
+	const QFont f = card_font(scale_ref > 0.0 ? QRectF(0.0, 0.0, scale_ref, area.height()) : area);
 
 	p.save();
 	QRectF clip = area;
@@ -98,18 +111,36 @@ void paint_posed_ag(QPainter &p, const QRectF &area, const LayerPose &pose)
 	const double blur = pose.blur * s;
 	if (blur < 0.3) {
 		p.setOpacity(alpha);
-		p.drawText(box, Qt::AlignCenter, QStringLiteral("Ag"));
+		p.drawText(box, Qt::AlignCenter, text);
 	} else {
 		p.setOpacity(alpha * 0.22);
 		for (int i = 0; i < 8; ++i) {
 			const double a = i * 0.7853981633974483; // pi / 4
-			p.drawText(box.translated(std::cos(a) * blur, std::sin(a) * blur), Qt::AlignCenter,
-				   QStringLiteral("Ag"));
+			p.drawText(box.translated(std::cos(a) * blur, std::sin(a) * blur), Qt::AlignCenter, text);
 		}
 		p.setOpacity(alpha * 0.3);
-		p.drawText(box, Qt::AlignCenter, QStringLiteral("Ag"));
+		p.drawText(box, Qt::AlignCenter, text);
 	}
 	p.restore();
+}
+
+// The card's animation at time t: the whole "Ag", or "A" and "g" each with its own pose
+void paint_card_anim(QPainter &p, const QRectF &area, const LayerAnim &a, bool entering, double t)
+{
+	// "Ag" is one word: by line or word it moves whole; the typewriter always shows its keys
+	if (anim_effective_unit(a) != AnimUnit::Letter && a.kind != AnimKind::Type) {
+		paint_posed_ag(p, area, anim_pose(a, entering, t, kCardLayerW, kCardLayerH));
+		return;
+	}
+	const QFontMetricsF fm(card_font(area));
+	const double wa = fm.horizontalAdvance(QStringLiteral("A"));
+	const double wg = fm.horizontalAdvance(QStringLiteral("g"));
+	const double x = area.center().x() - (wa + wg) * 0.5;
+	const QRectF ra(x, area.y(), wa, area.height());
+	const QRectF rg(x + wa, area.y(), wg, area.height());
+	const double cw = kCardLayerW * wa / area.width();
+	paint_posed_ag(p, ra, anim_unit_pose(a, entering, t, 0, 2, cw, kCardLayerH), QStringLiteral("A"), area.width());
+	paint_posed_ag(p, rg, anim_unit_pose(a, entering, t, 1, 2, cw, kCardLayerH), QStringLiteral("g"), area.width());
 }
 
 } // namespace
@@ -167,13 +198,13 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 					return;
 				}
 				// Still: a moment early in the animation, which shows its movement. Hovered: it plays.
-				const LayerAnim a{kind, kCardAnimSec, 0.0};
+				LayerAnim a{kind, kCardAnimSec, 0.0, current().unit};
 				double t = entering_ ? 0.2 : 0.55;
 				if (hovered) {
 					const double loop = std::fmod(hover_clock_.elapsed() / 1000.0, kCardLoopSec);
 					t = loop - 0.15;
 				}
-				paint_posed_ag(p, area, anim_pose(a, entering_, t, kCardLayerW, kCardLayerH));
+				paint_card_anim(p, area, a, entering_, t);
 			},
 			body);
 		card->setCheckable(true);
@@ -182,6 +213,9 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 			if (!enabled_)
 				return;
 			current().kind = kind;
+			// The typewriter types letters unless told otherwise
+			if (kind == AnimKind::Type && current().unit == AnimUnit::Layer)
+				current().unit = AnimUnit::Letter;
 			sync();
 			emit animEdited(in_, out_, true);
 		});
@@ -195,6 +229,46 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 	auto *cl = new QVBoxLayout(controls_);
 	cl->setContentsMargins(10, 8, 10, 10);
 	cl->setSpacing(6);
+
+	// Por: capa | línea | palabra | letra
+	auto *by_row = new QWidget(controls_);
+	auto *bh = new QHBoxLayout(by_row);
+	bh->setContentsMargins(0, 0, 0, 2);
+	bh->setSpacing(8);
+	auto *by_label = new QLabel(T("Dock.Anim.By"), by_row);
+	by_label->setMinimumWidth(70);
+	bh->addWidget(by_label);
+	auto *units = new QFrame(by_row);
+	units->setObjectName("mdfxSideTabs");
+	auto *ul = new QHBoxLayout(units);
+	ul->setContentsMargins(2, 2, 2, 2);
+	ul->setSpacing(1);
+	auto *ugroup = new QButtonGroup(this);
+	ugroup->setExclusive(true);
+	for (int i = 0; i < kAnimUnitCount; ++i) {
+		auto *b = new QToolButton(units);
+		b->setObjectName("mdfxSideTab");
+		b->setText(T(kUnitKeys[static_cast<size_t>(i)]));
+		b->setCheckable(true);
+		b->setCursor(Qt::PointingHandCursor);
+		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		ugroup->addButton(b);
+		ul->addWidget(b);
+		const auto unit = static_cast<AnimUnit>(i);
+		connect(b, &QToolButton::clicked, this, [this, unit] {
+			if (!enabled_ || current().unit == unit)
+				return;
+			current().unit = unit;
+			sync();
+			for (auto *c : cards_)
+				c->update(); // the cards show the new unit
+			emit animEdited(in_, out_, true);
+		});
+		units_[static_cast<size_t>(i)] = b;
+	}
+	bh->addWidget(units, 1);
+	cl->addWidget(by_row);
+
 	duration_ = makeRow(controls_, T("Dock.Anim.Duration")); // 0.1 .. 5.0 s
 	duration_.slider->setRange(1, 50);
 	delay_ = makeRow(controls_, T("Dock.Anim.Delay")); // 0.0 .. 5.0 s
@@ -281,7 +355,7 @@ void AnimPanel::showSide(bool entering)
 	entering_ = entering;
 	sync();
 	for (auto *c : cards_)
-		c->update(); // the still frame differs between entrance and exit
+		c->update(); // the still frame differs between entrance and exit (and the unit between them)
 }
 
 void AnimPanel::sync()
@@ -297,6 +371,8 @@ void AnimPanel::sync()
 	}
 
 	controls_->setVisible(enabled_ && a.active());
+	for (int i = 0; i < kAnimUnitCount; ++i)
+		units_[static_cast<size_t>(i)]->setChecked(static_cast<int>(anim_effective_unit(a)) == i);
 	duration_.slider->setValue(static_cast<int>(std::lround(a.duration * 10.0)));
 	delay_.slider->setValue(static_cast<int>(std::lround(a.delay * 10.0)));
 	duration_.value->setText(QString::number(a.duration, 'f', 1) + " s");

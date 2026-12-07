@@ -20,6 +20,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <array>
 #include <string>
+#include <vector>
 
 namespace mdfx {
 
@@ -36,14 +37,26 @@ enum class AnimKind {
 	Zoom,       // shrinks into place from slightly larger
 	Wipe,       // revealed left to right
 	Blur,       // comes into focus
+	Type,       // typewriter: one piece after another, no movement (by letter unless set otherwise)
 };
 
-constexpr int kAnimKindCount = 10;
+constexpr int kAnimKindCount = 11;
+
+// What moves: the whole layer, or each line, word or letter on its own, one after another
+enum class AnimUnit {
+	Layer = 0,
+	Line,
+	Word,
+	Letter,
+};
+
+constexpr int kAnimUnitCount = 4;
 
 struct LayerAnim {
 	AnimKind kind = AnimKind::None;
 	double duration = 0.6; // seconds
 	double delay = 0.0;    // seconds after the trigger
+	AnimUnit unit = AnimUnit::Layer;
 
 	bool active() const { return kind != AnimKind::None; }
 	double end() const { return active() ? delay + duration : 0.0; }
@@ -58,6 +71,11 @@ constexpr double kMaxAnimDelay = 30.0;
 // Name used in the composition JSON ("fade", "slide-left"...) and back; unknown names are None
 const char *anim_kind_name(AnimKind kind);
 AnimKind anim_kind_from_name(const std::string &name);
+const char *anim_unit_name(AnimUnit unit);
+AnimUnit anim_unit_from_name(const std::string &name);
+
+// The unit that actually moves: the typewriter of a whole layer types it letter by letter
+AnimUnit anim_effective_unit(const LayerAnim &anim);
 
 // How a layer looks at one moment of its animation
 struct LayerPose {
@@ -75,5 +93,28 @@ struct LayerPose {
 
 // Pose of a layer w x h px, `elapsed` seconds after the trigger. entering = false plays the exit.
 LayerPose anim_pose(const LayerAnim &anim, bool entering, double elapsed, double w, double h);
+
+// Pose of piece `index` of `count` (reading order), w x h px, when the layer animates by line, word
+// or letter. The pieces start one after another and the last one ends at delay + duration, so a
+// layer takes as long whatever its unit; the exit is the entrance backwards (the last piece in is
+// the first one out).
+LayerPose anim_unit_pose(const LayerAnim &anim, bool entering, double elapsed, size_t index, size_t count, double w,
+			 double h);
+
+struct AnimRect {
+	float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+};
+
+// A word as laid out in the layer (layer px), with the x of the borders between its letters
+struct TextRun {
+	float x = 0.0f, y = 0.0f, w = 0.0f, h = 0.0f;
+	std::vector<float> cuts;
+};
+
+// Splits `bounds` (everything the layer paints) into the pieces that move, in reading order. The
+// pieces cover it all without overlap: each line takes the band around it, each word the stretch up
+// to halfway to its neighbours, so whatever is not text (glow, bullets, borders) moves with the
+// nearest piece and the layer at rest is exactly the layer. Layer unit, or no text: one piece.
+std::vector<AnimRect> anim_cells(const std::vector<TextRun> &runs, AnimUnit unit, const AnimRect &bounds);
 
 } // namespace mdfx

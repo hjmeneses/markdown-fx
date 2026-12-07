@@ -225,6 +225,8 @@ struct GpuLayer {
 	std::vector<GpuHeading> headings;
 	// While the layer is animating: the whole layer (body + headings), drawn then with its pose
 	gs_texrender_t *rt_anim = nullptr;
+	// Its words as laid out, for the animations by line, word or letter
+	std::vector<TextRun> runs;
 };
 
 void destroy_gpu_layer(GpuLayer &gl)
@@ -1096,22 +1098,83 @@ void draw_layer(MdfxSource *ctx, GpuLayer &gl, float lx, float ly, float op)
 		draw_heading_gpu(ctx, h, lx, ly, op);
 }
 
-// One layer in the middle of its entrance or exit. The layer is drawn as at rest into rt_anim (sized to
-// everything it paints, glow padding of the headings included), and that texture is drawn with the
-// pose: moved and scaled around the layer center, faded, wiped and blurred.
-void draw_layer_posed(MdfxSource *ctx, GpuLayer &gl, const Layer &layer, const LayerPose &pose, float op)
+// One piece of an animated layer: the rectangle [x0, x1) x [y0, y1) of the layer texture (texture px),
+// drawn with its pose around its own center. ox, oy: where the texture's top-left sits in the source.
+// The quad grows by the blur radius so the blur can spill out; the shader keeps the samples inside
+// the piece, so neighbouring pieces never draw each other's pixels.
+void draw_anim_piece(gs_effect_t *e, gs_texture_t *tex, uint32_t tw, uint32_t th, int x0, int y0, int x1, int y1,
+		     const LayerPose &pose, float ox, float oy)
 {
-	if (pose.alpha <= 0.0f || pose.scale <= 0.0f || pose.reveal <= 0.0f)
+	if (pose.alpha <= 0.0f || pose.scale <= 0.0f || pose.reveal <= 0.0f || x1 <= x0 || y1 <= y0)
+		return;
+	const float cw = static_cast<float>(x1 - x0);
+	const int pad = pose.blur > 0.5f ? static_cast<int>(std::ceil(pose.blur)) + 1 : 0;
+	const int qx0 = std::max(0, x0 - pad), qy0 = std::max(0, y0 - pad);
+	const int qx1 = std::min(static_cast<int>(tw), x1 + pad), qy1 = std::min(static_cast<int>(th), y1 + pad);
+	if (qx1 <= qx0 || qy1 <= qy0)
 		return;
 
+	// The wipe runs over the piece, its soft edge entering and leaving it whole
+	const float soft = std::max(std::min(24.0f, 0.5f * cw), 0.06f * cw);
+	const float reveal_px = static_cast<float>(x0) - soft + pose.reveal * (cw + 2.0f * soft);
+
+	vec2 size;
+	vec2_set(&size, static_cast<float>(tw), static_cast<float>(th));
+	vec4 cell;
+	vec4_set(&cell, static_cast<float>(x0) / static_cast<float>(tw),
+		 static_cast<float>(y0) / static_cast<float>(th), static_cast<float>(x1) / static_cast<float>(tw),
+		 static_cast<float>(y1) / static_cast<float>(th));
+	gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), tex);
+	gs_effect_set_vec2(gs_effect_get_param_by_name(e, "tex_size"), &size);
+	gs_effect_set_vec4(gs_effect_get_param_by_name(e, "cell"), &cell);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "opacity"), std::clamp(pose.alpha, 0.0f, 1.0f));
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "reveal_px"), reveal_px);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "soft_px"), soft);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "blur_px"), pose.blur);
+
+	const float cx = ox + static_cast<float>(x0 + x1) * 0.5f;
+	const float cy = oy + static_cast<float>(y0 + y1) * 0.5f;
+	gs_matrix_push();
+	gs_matrix_translate3f(cx + pose.tx, cy + pose.ty, 0.0f);
+	gs_matrix_scale3f(pose.scale, pose.scale, 1.0f);
+	gs_matrix_translate3f(ox + static_cast<float>(qx0) - cx, oy + static_cast<float>(qy0) - cy, 0.0f);
+	while (gs_effect_loop(e, "Draw"))
+		gs_draw_sprite_subregion(tex, 0, static_cast<uint32_t>(qx0), static_cast<uint32_t>(qy0),
+					 static_cast<uint32_t>(qx1 - qx0), static_cast<uint32_t>(qy1 - qy0));
+	gs_matrix_pop();
+}
+
+// A layer in the middle of its entrance or exit. The layer is drawn as at rest into rt_anim (sized to
+// everything it paints, glow padding of the headings included), and that texture is drawn in pieces
+// (the whole layer, or each line, word or letter), each with its pose of the moment: moved and scaled
+// around its center, faded, wiped and blurred.
+void draw_layer_animated(MdfxSource *ctx, GpuLayer &gl, const Layer &layer, const LayerAnim &anim, bool entering,
+			 double elapsed, float op)
+{
 	const float lx = static_cast<float>(layer.rect.x);
 	const float ly = static_cast<float>(layer.rect.y);
-	if (!ctx->anim_effect) {
-		// No shader: at least the opacity and the movement
-		gs_matrix_push();
-		gs_matrix_translate3f(pose.tx, pose.ty, 0.0f);
-		draw_layer(ctx, gl, lx, ly, op * pose.alpha);
-		gs_matrix_pop();
+	const AnimUnit unit = anim_effective_unit(anim);
+
+	if (unit == AnimUnit::Layer) {
+		const LayerPose pose = anim_pose(anim, entering, elapsed, layer.rect.width, layer.rect.height);
+		if (pose.at_rest()) {
+			draw_layer(ctx, gl, lx, ly, op);
+			return;
+		}
+		if (pose.alpha <= 0.0f || pose.scale <= 0.0f || pose.reveal <= 0.0f)
+			return;
+		if (!ctx->anim_effect) {
+			// No shader: at least the opacity and the movement
+			gs_matrix_push();
+			gs_matrix_translate3f(pose.tx, pose.ty, 0.0f);
+			draw_layer(ctx, gl, lx, ly, op * pose.alpha);
+			gs_matrix_pop();
+			return;
+		}
+	} else if (!ctx->anim_effect) {
+		// No shader, no pieces: the whole layer fades as the pieces would come in
+		const LayerAnim fade{AnimKind::Fade, anim.duration, anim.delay};
+		draw_layer(ctx, gl, lx, ly, op * anim_pose(fade, entering, elapsed, 1.0, 1.0).alpha);
 		return;
 	}
 
@@ -1132,6 +1195,22 @@ void draw_layer_posed(MdfxSource *ctx, GpuLayer &gl, const Layer &layer, const L
 		static_cast<uint32_t>(std::clamp(std::ceil(y1 - y0), 0.0f, static_cast<float>(kMaxCanvasSize)));
 	if (w == 0 || h == 0)
 		return;
+
+	// The pieces and their poses; once every piece is at rest the layer draws as usual
+	const std::vector<AnimRect> cells =
+		anim_cells(gl.runs, unit, AnimRect{x0, y0, static_cast<float>(w), static_cast<float>(h)});
+	std::vector<LayerPose> poses(cells.size());
+	bool all_rest = true;
+	for (size_t i = 0; i < cells.size(); ++i) {
+		poses[i] = unit == AnimUnit::Layer
+				   ? anim_pose(anim, entering, elapsed, layer.rect.width, layer.rect.height)
+				   : anim_unit_pose(anim, entering, elapsed, i, cells.size(), cells[i].w, cells[i].h);
+		all_rest = all_rest && poses[i].at_rest();
+	}
+	if (all_rest) {
+		draw_layer(ctx, gl, lx, ly, op);
+		return;
+	}
 
 	if (!gl.rt_anim)
 		gl.rt_anim = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
@@ -1156,34 +1235,18 @@ void draw_layer_posed(MdfxSource *ctx, GpuLayer &gl, const Layer &layer, const L
 	if (!tex)
 		return;
 
-	const float cx = lx + static_cast<float>(layer.rect.width) * 0.5f;
-	const float cy = ly + static_cast<float>(layer.rect.height) * 0.5f;
-	// The wipe runs over the painted bounds, its soft edge entering and leaving them whole
-	const float soft = std::max(24.0f, 0.06f * static_cast<float>(w));
-	const float reveal_px = -soft + pose.reveal * (static_cast<float>(w) + 2.0f * soft);
-
-	gs_effect_t *e = ctx->anim_effect;
-	vec2 size;
-	vec2_set(&size, static_cast<float>(w), static_cast<float>(h));
-	gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), tex);
-	gs_effect_set_vec2(gs_effect_get_param_by_name(e, "tex_size"), &size);
-	gs_effect_set_float(gs_effect_get_param_by_name(e, "opacity"), std::clamp(pose.alpha, 0.0f, 1.0f));
-	gs_effect_set_float(gs_effect_get_param_by_name(e, "reveal_px"), reveal_px);
-	gs_effect_set_float(gs_effect_get_param_by_name(e, "soft_px"), soft);
-	gs_effect_set_float(gs_effect_get_param_by_name(e, "blur_px"), pose.blur);
-
-	gs_matrix_push();
-	gs_matrix_translate3f(cx + pose.tx, cy + pose.ty, 0.0f);
-	gs_matrix_scale3f(pose.scale, pose.scale, 1.0f);
-	gs_matrix_translate3f(lx + x0 - cx, ly + y0 - cy, 0.0f);
 	gs_blend_state_push();
 	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-	while (gs_effect_loop(e, "Draw"))
-		gs_draw_sprite(tex, 0, w, h);
+	for (size_t i = 0; i < cells.size(); ++i) {
+		// Borders rounded the same way on both sides of a cut: the pieces tile the texture exactly
+		const AnimRect &c = cells[i];
+		const int cx0 = static_cast<int>(std::lround(c.x - x0)), cy0 = static_cast<int>(std::lround(c.y - y0));
+		const int cx1 = static_cast<int>(std::lround(c.x + c.w - x0));
+		const int cy1 = static_cast<int>(std::lround(c.y + c.h - y0));
+		draw_anim_piece(ctx->anim_effect, tex, w, h, cx0, cy0, cx1, cy1, poses[i], lx + x0, ly + y0);
+	}
 	gs_blend_state_pop();
-	gs_matrix_pop();
 }
-
 // Migrates a legacy Hito 2/3 source (which had `markdown` instead of `mdfx_composition`) into a Composition.
 Composition composition_from_settings(obs_data_t *settings)
 {
@@ -1508,6 +1571,7 @@ void source_video_render(void *data, gs_effect_t *)
 		gl.expected_generation = res.generation;
 
 		upload_bgra_texture(gl.body_texture, gl.body_width, gl.body_height, res.output.body);
+		gl.runs = std::move(res.output.runs);
 
 		std::unordered_map<int, std::pair<float, float>> prev_time; // time_cycles, flow_cycles
 		for (const auto &old_h : gl.headings)
@@ -1596,16 +1660,12 @@ void source_video_render(void *data, gs_effect_t *)
 		const float ly = static_cast<float>(layer.rect.y);
 		const float op = static_cast<float>(std::clamp(layer.opacity, 0.0, 1.0));
 
-		LayerPose pose;
-		if (anim.phase == AnimPhase::Entering)
-			pose = anim_pose(layer.anim_in, true, anim.elapsed, layer.rect.width, layer.rect.height);
-		else if (anim.phase == AnimPhase::Leaving)
-			pose = anim_pose(layer.anim_out, false, anim.elapsed, layer.rect.width, layer.rect.height);
-
-		if (pose.at_rest())
-			draw_layer(ctx, gl, lx, ly, op);
+		if (anim.phase == AnimPhase::Entering && layer.anim_in.active())
+			draw_layer_animated(ctx, gl, layer, layer.anim_in, true, anim.elapsed, op);
+		else if (anim.phase == AnimPhase::Leaving && layer.anim_out.active())
+			draw_layer_animated(ctx, gl, layer, layer.anim_out, false, anim.elapsed, op);
 		else
-			draw_layer_posed(ctx, gl, layer, pose, op);
+			draw_layer(ctx, gl, lx, ly, op);
 	}
 }
 

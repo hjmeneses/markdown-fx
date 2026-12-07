@@ -394,6 +394,8 @@ LayerAnim parse_anim(const json &lj, const char *key)
 		a.duration = clamp_d(aj["duration"].get<double>(), kMinAnimDuration, kMaxAnimDuration, 0.6);
 	if (aj.contains("delay") && aj["delay"].is_number())
 		a.delay = clamp_d(aj["delay"].get<double>(), 0.0, kMaxAnimDelay, 0.0);
+	if (aj.contains("by") && aj["by"].is_string())
+		a.unit = anim_unit_from_name(aj["by"].get<std::string>());
 	return a;
 }
 
@@ -605,10 +607,11 @@ std::string serialize_composition_json(const Composition &comp)
 		if (!l.placeholder.empty())
 			lj["placeholder"] = l.placeholder;
 		auto put_anim = [&lj](const char *key, const LayerAnim &a) {
-			if (a.active())
-				lj[key] = {{"type", anim_kind_name(a.kind)},
-					   {"duration", a.duration},
-					   {"delay", a.delay}};
+			if (!a.active())
+				return;
+			lj[key] = {{"type", anim_kind_name(a.kind)}, {"duration", a.duration}, {"delay", a.delay}};
+			if (a.unit != AnimUnit::Layer)
+				lj[key]["by"] = anim_unit_name(a.unit);
 		};
 		put_anim("animIn", l.anim_in);
 		put_anim("animOut", l.anim_out);

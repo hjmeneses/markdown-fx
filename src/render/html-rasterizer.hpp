@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #pragma once
 
 #include "markdown-html.hpp"
+#include "model/layer-anim.hpp"
 
 #include <cstdint>
 #include <memory>
@@ -65,6 +66,8 @@ struct HeadingSurface {
 struct LayeredRenderOutput {
 	RenderedBitmap body;
 	std::vector<HeadingSurface> headings;
+	// Every word as laid out (layer px), for the entrances and exits by line, word or letter
+	std::vector<TextRun> runs;
 };
 
 // Offscreen HTML/CSS -> premultiplied BGRA renderer built on litehtml. Two backends, chosen at build time

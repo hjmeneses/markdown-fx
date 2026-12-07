@@ -71,6 +71,7 @@ private:
 	QToolButton *tab_in_ = nullptr;
 	QToolButton *tab_out_ = nullptr;
 	std::array<CardButton *, kAnimKindCount> cards_{};
+	std::array<QToolButton *, kAnimUnitCount> units_{};
 	QWidget *controls_ = nullptr;
 	SliderRow duration_, delay_;
 	QToolButton *play_ = nullptr;

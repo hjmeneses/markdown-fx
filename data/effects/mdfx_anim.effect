@@ -1,6 +1,7 @@
 // Markdown FX: entrance / exit animation of a layer. The layer (body + headings with their effects)
 // is drawn into a texture first; this draws that texture with the pose of the moment: opacity, the
-// wipe edge and the blur. Position and scale come from the matrix.
+// wipe edge and the blur. Position and scale come from the matrix. A layer animated by line, word or
+// letter is drawn piece by piece, each with its own pose.
 
 uniform float4x4 ViewProj;
 uniform texture2d image;
@@ -10,6 +11,7 @@ uniform float opacity;     // [0..1]
 uniform float reveal_px;   // wipe: everything left of this x (texture px) is visible
 uniform float soft_px;     // width of the wipe edge
 uniform float blur_px;     // radius, 0 = sharp
+uniform float4 cell;       // the piece being drawn (uv x0, y0, x1, y1): nothing outside it is sampled
 
 // Scene transition (both sides are scenes, not a Markdown FX source): plain crossfade
 uniform texture2d tex_a;
@@ -35,10 +37,11 @@ VertInOut VSDefault(VertInOut vert_in)
 	return vert_out;
 }
 
-// Outside the texture is transparent (Clamp would smear the edge pixels into the blur)
+// Outside the piece is transparent (Clamp would smear the edge pixels into the blur, and the
+// neighbouring pieces move on their own)
 float4 sample_in(float2 uv)
 {
-	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	float inside = step(cell.x, uv.x) * step(uv.x, cell.z) * step(cell.y, uv.y) * step(uv.y, cell.w);
 	return image.Sample(def_sampler, uv) * inside;
 }
 

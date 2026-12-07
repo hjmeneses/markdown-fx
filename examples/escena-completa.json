@@ -35,8 +35,9 @@
       "name": "Empezamos",
       "animIn": {
         "type": "rise",
-        "duration": 0.9,
-        "delay": 0.0
+        "duration": 1.2,
+        "delay": 0,
+        "by": "word"
       },
       "animOut": {
         "type": "fade",
@@ -74,8 +75,9 @@
       "name": "Agenda",
       "animIn": {
         "type": "slide-right",
-        "duration": 0.8,
-        "delay": 0.4
+        "duration": 1,
+        "delay": 0.5,
+        "by": "line"
       },
       "animOut": {
         "type": "fade",
@@ -113,8 +115,9 @@
       "name": "Estado",
       "animIn": {
         "type": "slide-left",
-        "duration": 0.8,
-        "delay": 0.6
+        "duration": 1,
+        "delay": 0.7,
+        "by": "line"
       },
       "animOut": {
         "type": "fade",
@@ -152,8 +155,9 @@
       "name": "En vivo",
       "animIn": {
         "type": "pop",
-        "duration": 0.7,
-        "delay": 1.1
+        "duration": 0.8,
+        "delay": 1.4,
+        "by": "letter"
       },
       "animOut": {
         "type": "fade",
