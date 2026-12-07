@@ -174,6 +174,7 @@ private:
 	// Workspace
 	mdfx::ContextToolbar *context_bar_ = nullptr;
 	QLabel *empty_hint_ = nullptr;
+	QSplitter *preview_split_ = nullptr; // GPU view | canvas
 	ObsPreviewWidget *gpu_preview_ = nullptr;
 	mdfx::CanvasView *canvas_view_ = nullptr;
 	mdfx::MarkdownEditor *md_editor_ = nullptr;

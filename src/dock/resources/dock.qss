@@ -84,6 +84,21 @@
 	color: #ffffff;
 }
 
+/* GPU view | canvas: a grip line to drag */
+#mdfxDock #mdfxPreviewSplit::handle {
+	background: transparent;
+	border-top: 2px solid transparent;
+	border-bottom: 2px solid transparent;
+	margin: 0px 40%;
+}
+#mdfxDock #mdfxPreviewSplit::handle:vertical {
+	background: rgba(255, 255, 255, 0.14);
+	border-radius: 1px;
+}
+#mdfxDock #mdfxPreviewSplit::handle:hover {
+	background: #8b5cf6;
+}
+
 /* Animate panel: unit (layer / line / word / letter), a side tab with less padding */
 #mdfxDock #mdfxUnitTab {
 	background: transparent;

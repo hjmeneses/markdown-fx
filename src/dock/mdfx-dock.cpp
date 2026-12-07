@@ -252,13 +252,24 @@ void MdfxDock::buildUi()
 	empty_hint_->setMinimumHeight(context_bar_->sizeHint().height());
 	wl->addWidget(empty_hint_);
 
-	gpu_preview_ = new ObsPreviewWidget(workspace_);
-	gpu_preview_->setVisible(false);
-	gpu_preview_->setFixedHeight(170);
-	wl->addWidget(gpu_preview_);
+	// GPU view above the canvas, split by a handle the user drags to size it
+	preview_split_ = new QSplitter(Qt::Vertical, workspace_);
+	preview_split_->setObjectName("mdfxPreviewSplit");
+	preview_split_->setChildrenCollapsible(false);
+	preview_split_->setHandleWidth(7);
 
-	canvas_view_ = new mdfx::CanvasView(workspace_);
-	wl->addWidget(canvas_view_, 1);
+	gpu_preview_ = new ObsPreviewWidget(preview_split_);
+	gpu_preview_->setMinimumHeight(80);
+	preview_split_->addWidget(gpu_preview_);
+
+	canvas_view_ = new mdfx::CanvasView(preview_split_);
+	canvas_view_->setMinimumHeight(120);
+	preview_split_->addWidget(canvas_view_);
+	preview_split_->setStretchFactor(0, 0);
+	preview_split_->setStretchFactor(1, 1);
+	preview_split_->setSizes({200, 400});
+	gpu_preview_->setVisible(false);
+	wl->addWidget(preview_split_, 1);
 
 	main_split_->addWidget(side_panel_);
 	main_split_->addWidget(workspace_);
