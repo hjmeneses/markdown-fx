@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <QAbstractTextDocumentLayout>
 #include <QCursor>
+#include <QGraphicsBlurEffect>
 #include <QGraphicsLineItem>
 #include <QGraphicsRectItem>
 #include <QGraphicsSceneHoverEvent>
@@ -156,6 +157,46 @@ LayerRect LayerItem::currentRect() const
 	return layer_.rect;
 }
 
+void LayerItem::setPose(const LayerPose &pose)
+{
+	posed_ = true;
+	pose_ = pose;
+	setOpacity(std::clamp(static_cast<qreal>(pose.alpha), 0.0, 1.0));
+	// Moved and scaled around the layer center, like the source does
+	const qreal cx = layer_.rect.width * 0.5;
+	const qreal cy = layer_.rect.height * 0.5;
+	QTransform t;
+	t.translate(cx + pose.tx, cy + pose.ty);
+	t.scale(pose.scale, pose.scale);
+	t.translate(-cx, -cy);
+	setTransform(t);
+	if (pose.blur > 0.0f) {
+		auto *blur = qobject_cast<QGraphicsBlurEffect *>(graphicsEffect());
+		if (!blur) {
+			blur = new QGraphicsBlurEffect();
+			setGraphicsEffect(blur); // the item owns it
+		}
+		// The radius is in screen px; the pose is in canvas px
+		const qreal scale = view_ ? std::max<qreal>(0.05, view_->transform().m11()) : 1.0;
+		blur->setBlurRadius(pose.blur * scale);
+	} else if (graphicsEffect()) {
+		setGraphicsEffect(nullptr);
+	}
+	update();
+}
+
+void LayerItem::clearPose()
+{
+	if (!posed_)
+		return;
+	posed_ = false;
+	pose_ = LayerPose{};
+	setOpacity(1.0);
+	setTransform(QTransform());
+	setGraphicsEffect(nullptr);
+	update();
+}
+
 qreal LayerItem::handleHalfSize() const
 {
 	const qreal scale = view_ ? std::max<qreal>(0.05, view_->transform().m11()) : 1.0;
@@ -229,7 +270,10 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	painter->setOpacity(std::clamp(layer_.opacity, 0.05, 1.0));
 
 	painter->save();
-	painter->setClipRect(box);
+	QRectF clip = box;
+	if (posed_) // wipe: only the revealed part, from the left
+		clip.setWidth(box.width() * std::clamp(static_cast<qreal>(pose_.reveal), 0.0, 1.0));
+	painter->setClipRect(clip);
 	if (!layer_.placeholder.empty() && is_blank(layer_.markdown)) {
 		// PowerPoint-style prompt in the layer's own font; only the dock shows it.
 		QFont f(QString::fromStdString(fonts::family_alias(layer_.style.font_family)));
@@ -268,6 +312,10 @@ void LayerItem::paint(QPainter *painter, const QStyleOptionGraphicsItem *, QWidg
 	painter->restore();
 
 	painter->restore();
+
+	// Playing an animation preview: the text alone, as it will look on stream
+	if (posed_)
+		return;
 
 	// Subtle box border + selection frame + handles
 	QPen borderPen(selected_ ? QColor(0x38, 0xBD, 0xF8) : QColor(255, 255, 255, 70));
@@ -468,6 +516,39 @@ CanvasView::CanvasView(QWidget *parent) : QGraphicsView(parent)
 
 	canvas_frame_ = scene_->addRect(0, 0, 1920, 1080, QPen(QColor(255, 255, 255, 90), 2.0), Qt::NoBrush);
 	canvas_frame_->setZValue(-1000.0);
+
+	anim_timer_.setInterval(16);
+	connect(&anim_timer_, &QTimer::timeout, this, &CanvasView::tickAnimation);
+}
+
+void CanvasView::playAnimation(bool entering)
+{
+	anim_entering_ = entering;
+	anim_clock_.start();
+	tickAnimation();
+	anim_timer_.start();
+}
+
+void CanvasView::stopAnimation()
+{
+	anim_timer_.stop();
+	for (auto &[_, item] : items_)
+		item->clearPose();
+}
+
+void CanvasView::tickAnimation()
+{
+	const double elapsed = static_cast<double>(anim_clock_.elapsed()) / 1000.0;
+	double total = 0.0;
+	for (auto &[_, item] : items_) {
+		const Layer &l = item->layer();
+		const LayerAnim &a = anim_entering_ ? l.anim_in : l.anim_out;
+		total = std::max(total, a.end());
+		item->setPose(anim_pose(a, anim_entering_, elapsed, l.rect.width, l.rect.height));
+	}
+	// After an exit the empty canvas stays a moment, then everything comes back
+	if (elapsed > total + (anim_entering_ ? 0.3 : 0.7))
+		stopAnimation();
 }
 
 void CanvasView::setComposition(const Composition &comp, const std::string &selected_id)
@@ -740,6 +821,9 @@ void CanvasView::resizeEvent(QResizeEvent *event)
 
 void CanvasView::mousePressEvent(QMouseEvent *event)
 {
+	// A click ends a preview: the layers go back in place before they can be dragged
+	if (anim_timer_.isActive())
+		stopAnimation();
 	if (event->button() == Qt::LeftButton) {
 		QGraphicsItem *hit = itemAt(event->pos());
 		if (!hit || hit == canvas_frame_) {

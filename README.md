@@ -12,7 +12,7 @@ Fuente nativa para **OBS Studio** (C++ y Qt) que dibuja Markdown con estilo y an
 
 - **Fuente `Markdown FX`:** Markdown con GFM (tablas, tachado, listas de tareas) convertido con [MD4C](https://github.com/mity/md4c) y dibujado con [litehtml](https://github.com/litehtml/litehtml) en un hilo aparte, así que OBS no se traba al escribir. No usa Browser Source ni CEF.
 - **Capas:** una fuente puede tener varias capas de Markdown, cada una con su posición, fuente, tamaño, color y opacidad, y agruparlas.
-- **Dock estilo Canva:** barra contextual (fuente, tamaño, negrita, color, alineación, posición), panel **Texto** con plantillas listas (título animado, tercio inferior, neón, empezamos, cita, tabla de estado, lista del día…), panel **Efectos** con tarjetas y panel **Capas**. El Markdown crudo queda escondido hasta que lo abres. Deshacer y rehacer en todo.
+- **Dock estilo Canva:** barra contextual (fuente, tamaño, negrita, color, alineación, posición), panel **Texto** con plantillas listas (título animado, tercio inferior, neón, empezamos, cita, tabla de estado, lista del día…), panel **Efectos** con tarjetas, panel **Animar** (entrada y salida de cada capa) y panel **Capas**. El Markdown crudo queda escondido hasta que lo abres. Deshacer y rehacer en todo.
 - **Google Fonts:** un catálogo de ~60 familias por categoría. La primera vez que eliges una se descarga sola y queda guardada en la carpeta de configuración del plugin; no se instala nada en el sistema.
 - **17 efectos de GPU** para los títulos, combinables (hasta 6 por título).
 
@@ -77,14 +77,14 @@ Cada capa puede tener su propia animación de entrada y de salida. La salida es 
 - **Salida con el ojo de la lista de Fuentes:** en la fuente, clic derecho → **Transición al ocultar** → **Markdown FX: animación**, con la duración que quieras (por ejemplo 1000 ms). Mientras dura esa transición OBS sigue dibujando la fuente y la salida de cada capa se ajusta a ella. En **Transición al mostrar** hace la entrada.
 - **Atajos:** en Ajustes → Atajos, cada fuente tiene **Markdown FX: animación de entrada** y **de salida**. Después de la salida la fuente queda vacía hasta la siguiente entrada.
 
-Por ahora se configuran en la composición (Propiedades de la fuente → Composición JSON), en cada capa; la tarjeta del dock viene después:
+Se eligen en la pestaña **Animar** del dock: con una capa seleccionada, **Entrada** o **Salida**, una tarjeta (al pasar el mouse muestra su animación), **Duración** y **Retraso**. Con Retraso las capas entran una tras otra. **▶ Ver entrada / Ver salida** reproduce la de todas las capas en el lienzo del dock, sin tocar lo que sale al aire.
+
+En la composición (Propiedades de la fuente → Composición JSON) quedan así, en cada capa:
 
 ```json
 "animIn":  { "type": "rise", "duration": 0.8, "delay": 0 },
 "animOut": { "type": "fade", "duration": 0.5, "delay": 0 }
 ```
-
-`duration` y `delay` van en segundos. Con `delay` las capas entran una tras otra.
 
 ## Ejemplos
 
@@ -132,10 +132,10 @@ Siguiendo las [directrices de recursos de OBS](https://obsproject.com/forum/reso
 A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and animates its headings on the GPU, edited from a Canva-style dock.
 
 - **Markdown FX source:** GFM Markdown parsed with MD4C and laid out with litehtml on a background thread; no Browser Source or CEF. Several Markdown layers per source, each with its own position, font, size, colour and opacity, and groups.
-- **Canva-style dock:** contextual toolbar, a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards and a **Layers** panel. The raw Markdown stays hidden until you open it. Full undo/redo.
+- **Canva-style dock:** contextual toolbar, a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards, an **Animate** panel (entrance and exit of each layer) and a **Layers** panel. The raw Markdown stays hidden until you open it. Full undo/redo.
 - **Google Fonts:** a catalog of ~60 families. A family is downloaded the first time you pick it and cached in the plugin's config folder; nothing is installed system-wide.
 - **17 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `gradient`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `flare`, `trace`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `flare`, `trail`, `colors=#RRGGBB,#RRGGBB[,…]` (2–4 colours), `angle`, `flow`, `bg=#RRGGBB[AA]`. `gradient` paints the heading with your own colours at any angle; `flow` scrolls it on its own clock (0 = still). `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → flare → trace → lift → backdrop); the dock warns about anything it cannot apply.
-- **Entrance and exit animations** per layer: `fade`, `rise`, `drop`, `slide-left`, `slide-right`, `pop`, `zoom`, `wipe`, `blur`, each with its own duration and delay (`"animIn": {"type": "rise", "duration": 0.8, "delay": 0}` and `"animOut"` in the layer's JSON for now). The exit is the entrance played backwards. The entrance plays when the source goes live; the exit plays when the item is hidden with the **Markdown FX: animation** hide transition (the exit is fitted into its duration) or from the per-source hotkeys.
+- **Entrance and exit animations** per layer: `fade`, `rise`, `drop`, `slide-left`, `slide-right`, `pop`, `zoom`, `wipe`, `blur`, each with its own duration and delay, picked in the dock's **Animate** tab (cards that play on hover, and **▶** to preview every layer on the dock's canvas without touching the live output); in the layer's JSON they are `"animIn": {"type": "rise", "duration": 0.8, "delay": 0}` and `"animOut"`. The exit is the entrance played backwards. The entrance plays when the source goes live; the exit plays when the item is hidden with the **Markdown FX: animation** hide transition (the exit is fitted into its duration) or from the per-source hotkeys.
 
 **Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. Ready-made builds for Windows (`.zip`, unzip into `C:\ProgramData\obs-studio\plugins\`), macOS (`.pkg`) and Ubuntu (`.deb`) are on the [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest) page. Ready-to-paste examples are in [`examples/`](examples/).
 

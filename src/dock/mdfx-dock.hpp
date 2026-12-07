@@ -45,6 +45,7 @@ class QToolButton;
 class ObsPreviewWidget;
 
 namespace mdfx {
+class AnimPanel;
 class CanvasView;
 class ContextToolbar;
 class EffectsPanel;
@@ -53,7 +54,7 @@ class TextPanel;
 struct TextTemplate;
 } // namespace mdfx
 
-// Canva-style text module: side panel (Text · Effects · Layers) + contextual bar over the canvas.
+// Canva-style text module: side panel (Text · Effects · Animate · Layers) + contextual bar over the canvas.
 class MdfxDock : public QWidget {
 	Q_OBJECT
 
@@ -70,7 +71,7 @@ protected:
 	void resizeEvent(QResizeEvent *event) override;
 
 private:
-	enum SideTab { TabText = 0, TabEffects, TabLayers, TabCount };
+	enum SideTab { TabText = 0, TabEffects, TabAnim, TabLayers, TabCount };
 
 	void buildUi();
 	QWidget *buildLayersPage(QWidget *parent);
@@ -150,6 +151,7 @@ private:
 	QStackedWidget *side_stack_ = nullptr;
 	mdfx::TextPanel *text_panel_ = nullptr;
 	mdfx::EffectsPanel *effects_panel_ = nullptr;
+	mdfx::AnimPanel *anim_panel_ = nullptr;
 
 	// Layers page
 	QListWidget *layer_list_ = nullptr;

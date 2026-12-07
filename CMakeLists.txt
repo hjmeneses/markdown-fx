@@ -99,6 +99,8 @@ target_sources(
     src/dock/markdown-editor.cpp
     src/dock/panels/effects-panel.hpp
     src/dock/panels/effects-panel.cpp
+    src/dock/panels/anim-panel.hpp
+    src/dock/panels/anim-panel.cpp
     src/dock/panels/text-panel.hpp
     src/dock/panels/text-panel.cpp
     src/dock/resources/mdfx.qrc

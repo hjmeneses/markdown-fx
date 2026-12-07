@@ -35,6 +35,7 @@ enum UndoMergeId : int {
 	UndoMergeGeometry = 1003,
 	UndoMergeFx = 1004,
 	UndoMergeOpacity = 1005,
+	UndoMergeAnim = 1006,
 };
 
 class CompositionCommand final : public QUndoCommand {

@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "markdown-editor.hpp"
 #include "obs-preview.hpp"
 #include "undo-commands.hpp"
+#include "panels/anim-panel.hpp"
 #include "panels/effects-panel.hpp"
 #include "panels/text-panel.hpp"
 #include "widgets/card-button.hpp"
@@ -210,7 +211,7 @@ void MdfxDock::buildUi()
 	tl->setSpacing(2);
 	auto *tabGroup = new QButtonGroup(this);
 	tabGroup->setExclusive(true);
-	const char *tab_keys[TabCount] = {"Dock.Tab.Text", "Dock.Tab.Effects", "Dock.Tab.Layers"};
+	const char *tab_keys[TabCount] = {"Dock.Tab.Text", "Dock.Tab.Effects", "Dock.Tab.Anim", "Dock.Tab.Layers"};
 	for (int i = 0; i < TabCount; ++i) {
 		auto *b = new QToolButton(tabs);
 		b->setObjectName("mdfxSideTab");
@@ -227,8 +228,10 @@ void MdfxDock::buildUi()
 	side_stack_ = new QStackedWidget(side_panel_);
 	text_panel_ = new mdfx::TextPanel(side_stack_);
 	effects_panel_ = new mdfx::EffectsPanel(side_stack_);
+	anim_panel_ = new mdfx::AnimPanel(side_stack_);
 	side_stack_->addWidget(text_panel_);
 	side_stack_->addWidget(effects_panel_);
+	side_stack_->addWidget(anim_panel_);
 	side_stack_->addWidget(buildLayersPage(side_stack_));
 	sl->addWidget(side_stack_, 1);
 	connect(tabGroup, &QButtonGroup::idClicked, this, &MdfxDock::showSideTab);
@@ -414,6 +417,21 @@ void MdfxDock::connectSignals()
 
 	// Effects panel
 	connect(effects_panel_, &mdfx::EffectsPanel::fxEdited, this, &MdfxDock::applyFx);
+
+	// Animate panel
+	connect(anim_panel_, &mdfx::AnimPanel::animEdited, this,
+		[this](const mdfx::LayerAnim &in, const mdfx::LayerAnim &out, bool commit_now) {
+			const auto *l = selectedLayer();
+			if (!l || (l->anim_in == in && l->anim_out == out))
+				return;
+			mutateSelected(T("Dock.Tab.Anim"), commit_now ? mdfx::UndoNoMerge : mdfx::UndoMergeAnim,
+				       [&](mdfx::Layer &nl) {
+					       nl.anim_in = in;
+					       nl.anim_out = out;
+				       });
+		});
+	connect(anim_panel_, &mdfx::AnimPanel::previewRequested, this,
+		[this](bool entering) { canvas_view_->playAnimation(entering); });
 
 	// Contextual bar
 	using mdfx::ContextToolbar;
@@ -1053,6 +1071,7 @@ void MdfxDock::syncSelectionUi()
 
 	if (!l) {
 		effects_panel_->setFx(mdfx::FxConfig{}, false);
+		anim_panel_->setAnims(mdfx::LayerAnim{}, mdfx::LayerAnim{}, false);
 		if (md_editor_->isVisible())
 			md_editor_->setLayer(QString(), QString(), QString());
 		return;
@@ -1066,6 +1085,7 @@ void MdfxDock::syncSelectionUi()
 	mdfx::FxConfig fx;
 	mdfx::find_first_heading_fx(l->markdown, line, fx);
 	effects_panel_->setFx(fx, true);
+	anim_panel_->setAnims(l->anim_in, l->anim_out, true);
 
 	if (md_editor_->isVisible())
 		md_editor_->setLayer(QString::fromStdString(l->id), QString::fromStdString(l->name),

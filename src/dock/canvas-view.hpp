@@ -20,9 +20,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include "model/composition.hpp"
 
+#include <QElapsedTimer>
 #include <QGraphicsObject>
 #include <QGraphicsScene>
 #include <QGraphicsView>
+#include <QTimer>
 
 #include <string>
 #include <unordered_map>
@@ -57,7 +59,12 @@ public:
 	// boundingRect() depends on the view zoom (handle size): call when the view transform changes.
 	void viewScaleChanged();
 	const std::string &layerId() const { return id_; }
+	const Layer &layer() const { return layer_; }
 	LayerRect currentRect() const;
+
+	// Animation preview: draws the layer with this pose (no frame, tag or handles) until clearPose()
+	void setPose(const LayerPose &pose);
+	void clearPose();
 
 	QRectF boundingRect() const override;
 	void paint(QPainter *painter, const QStyleOptionGraphicsItem *option, QWidget *widget) override;
@@ -79,6 +86,8 @@ private:
 	bool locked_ = false;
 	bool selected_ = false;
 	CanvasView *view_ = nullptr;
+	bool posed_ = false;
+	LayerPose pose_;
 
 	// Drag / resize state
 	bool dragging_ = false;
@@ -95,6 +104,11 @@ public:
 
 	void setComposition(const Composition &comp, const std::string &selected_id);
 	void fitCanvas();
+
+	// ▶ in the Animate tab: plays every layer's entrance (or exit) on the canvas, then puts them back.
+	// Only the dock: the source in OBS is not touched.
+	void playAnimation(bool entering);
+	void stopAnimation();
 
 	// Snap calculation called by LayerItem during drag/resize (Alt disables snap)
 	LayerRect snapMove(const std::string &id, const LayerRect &candidate, bool disable_snap);
@@ -133,6 +147,11 @@ private:
 	std::unordered_map<std::string, LayerItem *> items_;
 	Composition comp_;
 	std::string selected_id_;
+
+	void tickAnimation();
+	QTimer anim_timer_;
+	QElapsedTimer anim_clock_;
+	bool anim_entering_ = true;
 };
 
 } // namespace mdfx
