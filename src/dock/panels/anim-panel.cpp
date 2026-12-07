@@ -231,27 +231,29 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 	cl->setSpacing(6);
 
 	// Por: capa | línea | palabra | letra
+	// The label on its own line and buttons that share whatever width there is: the row must never
+	// be wider than the panel (it would widen the whole page and push the cards off the right edge)
 	auto *by_row = new QWidget(controls_);
-	auto *bh = new QHBoxLayout(by_row);
-	bh->setContentsMargins(0, 0, 0, 2);
-	bh->setSpacing(8);
+	auto *bh = new QVBoxLayout(by_row);
+	bh->setContentsMargins(0, 0, 0, 4);
+	bh->setSpacing(4);
 	auto *by_label = new QLabel(T("Dock.Anim.By"), by_row);
-	by_label->setMinimumWidth(70);
 	bh->addWidget(by_label);
 	auto *units = new QFrame(by_row);
 	units->setObjectName("mdfxSideTabs");
 	auto *ul = new QHBoxLayout(units);
-	ul->setContentsMargins(2, 2, 2, 2);
+	ul->setContentsMargins(1, 2, 1, 2);
 	ul->setSpacing(1);
 	auto *ugroup = new QButtonGroup(this);
 	ugroup->setExclusive(true);
 	for (int i = 0; i < kAnimUnitCount; ++i) {
 		auto *b = new QToolButton(units);
-		b->setObjectName("mdfxSideTab");
+		b->setObjectName("mdfxUnitTab"); // a side tab with less padding: four words in a narrow panel
 		b->setText(T(kUnitKeys[static_cast<size_t>(i)]));
 		b->setCheckable(true);
 		b->setCursor(Qt::PointingHandCursor);
-		b->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+		b->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+		b->setMinimumWidth(0);
 		ugroup->addButton(b);
 		ul->addWidget(b);
 		const auto unit = static_cast<AnimUnit>(i);
@@ -266,7 +268,7 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 		});
 		units_[static_cast<size_t>(i)] = b;
 	}
-	bh->addWidget(units, 1);
+	bh->addWidget(units);
 	cl->addWidget(by_row);
 
 	duration_ = makeRow(controls_, T("Dock.Anim.Duration")); // 0.1 .. 5.0 s
@@ -280,13 +282,13 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 	play_ = new QToolButton(body);
 	play_->setObjectName("mdfxPrimaryBtn");
 	play_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	play_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	play_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	play_->setCursor(Qt::PointingHandCursor);
 	col->addWidget(play_);
 
 	play_source_ = new QToolButton(body);
 	play_source_->setToolButtonStyle(Qt::ToolButtonTextOnly);
-	play_source_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	play_source_->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
 	play_source_->setCursor(Qt::PointingHandCursor);
 	play_source_->setToolTip(T("Dock.Anim.PlaySourceTip"));
 	col->addWidget(play_source_);
