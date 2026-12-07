@@ -19,6 +19,11 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #pragma once
 
 #include <QDialog>
+#include <QString>
+#include <QTextCursor>
+
+#include <utility>
+#include <vector>
 
 class QLabel;
 class QLineEdit;
@@ -26,8 +31,12 @@ class QPlainTextEdit;
 
 namespace mdfx {
 
-// Raw Markdown editor kept out of the main view: opens on double click or with the </> button.
-// Edits apply live; the dock merges consecutive keystrokes into one undo step.
+// Markdown editor kept out of the main view. Text mode (double click): the headings' {fx=...} code is
+// hidden; each tag is anchored at the start of its heading (a QTextCursor, which the document moves as
+// text is added or removed before it), so it follows the heading through Enter, Backspace or lines added
+// above, and goes back on the line when the text is emitted. Code mode (the </>
+// button, Ctrl + double click): the raw Markdown. Edits apply live; the dock merges consecutive
+// keystrokes into one undo step.
 class MarkdownEditor final : public QDialog {
 	Q_OBJECT
 
@@ -38,14 +47,23 @@ public:
 	void setLayer(const QString &layer_id, const QString &name, const QString &markdown);
 	QString layerId() const { return layer_id_; }
 
-	void openFor(const QString &layer_id, const QString &name, const QString &markdown);
+	void openFor(const QString &layer_id, const QString &name, const QString &markdown, bool text_only);
 
 signals:
 	void markdownEdited(const QString &layer_id, const QString &markdown);
 	void nameEdited(const QString &layer_id, const QString &name);
 
 private:
+	// The layer's Markdown as the editor holds it: the text, with the hidden tags put back in text mode
+	QString composedMarkdown() const;
+	void loadText(const QString &markdown);
+	void applyMode();
+
 	bool syncing_ = false;
+	bool text_only_ = true;
+	// Text mode: the hidden tags and where their headings start
+	std::vector<std::pair<QTextCursor, QString>> tags_;
+	QLabel *hint_ = nullptr;
 	QString layer_id_;
 	QLineEdit *name_ = nullptr;
 	QPlainTextEdit *edit_ = nullptr;

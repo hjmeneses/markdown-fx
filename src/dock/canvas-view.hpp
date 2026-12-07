@@ -134,14 +134,15 @@ public:
 	void notifySelect(const std::string &id);
 	void notifyPreviewRect(const std::string &id, const LayerRect &rect);
 	void notifyCommitRect(const std::string &id, const LayerRect &before, const LayerRect &after);
-	void notifyDoubleClick(const std::string &id);
+	void notifyDoubleClick(const std::string &id, bool code);
 
 signals:
 	void layerSelected(const QString &layerId);
 	void layerRectPreview(const QString &layerId, double x, double y, double w, double h);
 	void layerRectCommitted(const QString &layerId, double ox, double oy, double ow, double oh, double nx,
 				double ny, double nw, double nh);
-	void layerDoubleClicked(const QString &layerId);
+	// code: Ctrl was held (open the full Markdown instead of the text alone)
+	void layerDoubleClicked(const QString &layerId, bool code);
 	void nudgeRequested(double dx, double dy);
 	void deleteRequested();
 	void duplicateRequested();

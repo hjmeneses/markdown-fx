@@ -609,7 +609,8 @@ void LayerItem::mouseReleaseEvent(QGraphicsSceneMouseEvent *event)
 void LayerItem::mouseDoubleClickEvent(QGraphicsSceneMouseEvent *event)
 {
 	if (event->button() == Qt::LeftButton && view_) {
-		view_->notifyDoubleClick(id_);
+		// Ctrl (Cmd on macOS) + double click: the full Markdown, effect code included
+		view_->notifyDoubleClick(id_, (event->modifiers() & Qt::ControlModifier) != 0);
 		event->accept();
 	}
 }
@@ -930,9 +931,9 @@ void CanvasView::notifyCommitRect(const std::string &id, const LayerRect &before
 				after.y, after.width, after.height);
 }
 
-void CanvasView::notifyDoubleClick(const std::string &id)
+void CanvasView::notifyDoubleClick(const std::string &id, bool code)
 {
-	emit layerDoubleClicked(QString::fromStdString(id));
+	emit layerDoubleClicked(QString::fromStdString(id), code);
 }
 
 void CanvasView::resizeEvent(QResizeEvent *event)

@@ -111,7 +111,8 @@ private:
 	void moveSelectedLayer(int delta);
 	void toggleSelectedVisible();
 	void toggleSelectedLocked();
-	void openMarkdownEditor();
+	// text_only: the headings' {fx=...} code hidden (double click); false: the full Markdown (</>, Ctrl + double click)
+	void openMarkdownEditor(bool text_only);
 
 	// ▶ with the GPU view open: the animation plays on a private copy of the source, rendered there
 	// (what is on air is never touched), then the view goes back to the real source

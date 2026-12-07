@@ -482,7 +482,7 @@ void MdfxDock::connectSignals()
 	});
 	connect(context_bar_, &ContextToolbar::effectsClicked, this,
 		[this] { showSideTab(side_stack_->currentIndex() == TabEffects ? TabText : TabEffects); });
-	connect(context_bar_, &ContextToolbar::markdownClicked, this, &MdfxDock::openMarkdownEditor);
+	connect(context_bar_, &ContextToolbar::markdownClicked, this, [this] { openMarkdownEditor(false); });
 	connect(context_bar_, &ContextToolbar::geometryEdited, this, [this](double x, double y, double w, double h) {
 		mutateSelected(T("Dock.Section.Geometry"), mdfx::UndoMergeGeometry,
 			       [&](mdfx::Layer &l) { l.rect = {x, y, w, h}; });
@@ -559,10 +559,10 @@ void MdfxDock::connectSignals()
 				mdfx::UndoNoMerge));
 		});
 
-	connect(canvas_view_, &mdfx::CanvasView::layerDoubleClicked, this, [this](const QString &id) {
+	connect(canvas_view_, &mdfx::CanvasView::layerDoubleClicked, this, [this](const QString &id, bool code) {
 		selected_id_ = id.toStdString();
 		syncAllUi();
-		openMarkdownEditor();
+		openMarkdownEditor(!code);
 	});
 
 	connect(canvas_view_, &mdfx::CanvasView::nudgeRequested, this, [this](double dx, double dy) {
@@ -1091,13 +1091,13 @@ void MdfxDock::requestFonts(const std::vector<mdfx::Layer> &layers)
 		fm->ensureFont(QString::fromStdString(l.style.font_family), true);
 }
 
-void MdfxDock::openMarkdownEditor()
+void MdfxDock::openMarkdownEditor(bool text_only)
 {
 	const auto *l = selectedLayer();
 	if (!l)
 		return;
 	md_editor_->openFor(QString::fromStdString(l->id), QString::fromStdString(l->name),
-			    QString::fromStdString(l->markdown));
+			    QString::fromStdString(l->markdown), text_only);
 }
 
 /* ============================================================================
