@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "fonts/font-registry.hpp"
 #include "model/composition.hpp"
 #include "model/fx-config.hpp"
+#include "model/layer-anim.hpp"
 #include "render/layer-style.hpp"
 #include "render/render-worker.hpp"
 
@@ -31,10 +32,12 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <graphics/vec4.h>
 #include <obs-module.h>
 #include <plugin-support.h>
+#include <util/platform.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -220,6 +223,8 @@ struct GpuLayer {
 	uint32_t body_width = 0;
 	uint32_t body_height = 0;
 	std::vector<GpuHeading> headings;
+	// While the layer is animating: the whole layer (body + headings), drawn then with its pose
+	gs_texrender_t *rt_anim = nullptr;
 };
 
 void destroy_gpu_layer(GpuLayer &gl)
@@ -228,6 +233,7 @@ void destroy_gpu_layer(GpuLayer &gl)
 		gs_texture_destroy(gl.body_texture);
 		gl.body_texture = nullptr;
 	}
+	destroy_texrender(gl.rt_anim);
 	gl.body_width = 0;
 	gl.body_height = 0;
 	for (auto &h : gl.headings)
@@ -262,6 +268,13 @@ void upload_bgra_texture(gs_texture_t *&tex, uint32_t &tex_w, uint32_t &tex_h, c
 	}
 }
 
+enum class AnimPhase {
+	Rest,     // every layer in place
+	Entering, // entrance playing
+	Leaving,  // exit playing
+	Gone,     // exit finished: nothing is drawn until the next entrance
+};
+
 struct MdfxSource {
 	obs_source_t *source = nullptr;
 	RenderWorker worker;
@@ -295,6 +308,20 @@ struct MdfxSource {
 	bool has_bg = false; // the last capture worked
 	uint32_t bg_w = 0, bg_h = 0;
 	GlassFrame glass; // filled at the start of each video_render
+
+	// Entrance / exit animation (model/layer-anim.hpp). Started from the UI thread (going live,
+	// hotkeys) and the graphics thread (the transition); read by tick and render.
+	std::mutex anim_mutex;
+	AnimPhase anim_phase = AnimPhase::Rest;
+	double anim_clock = 0.0;     // seconds since the entrance / exit started (own clock)
+	bool anim_driven = false;    // the exit follows a hide transition instead of the clock
+	float anim_t = 0.0f;         // where that transition is (0..1)
+	uint64_t anim_driven_ns = 0; // when the transition last said so
+	double anim_in_total = 0.0;  // longest delay + duration among the layers
+	double anim_out_total = 0.0;
+	gs_effect_t *anim_effect = nullptr;
+	obs_hotkey_id hotkey_in = OBS_INVALID_HOTKEY_ID;
+	obs_hotkey_id hotkey_out = OBS_INVALID_HOTKEY_ID;
 };
 
 void load_fx_effect(MdfxSource *ctx)
@@ -374,6 +401,120 @@ void load_fx_effect(MdfxSource *ctx)
 		bfree(terr);
 		bfree(trace_path);
 	}
+}
+
+void load_anim_effect(MdfxSource *ctx)
+{
+	char *path = obs_module_file("effects/mdfx_anim.effect");
+	if (!path) {
+		obs_log(LOG_ERROR, "Could not locate effects/mdfx_anim.effect");
+		return;
+	}
+	char *err = nullptr;
+	ctx->anim_effect = gs_effect_create_from_file(path, &err);
+	if (!ctx->anim_effect)
+		obs_log(LOG_ERROR, "Failed to compile effects/mdfx_anim.effect: %s", err ? err : "(unknown error)");
+	bfree(err);
+	bfree(path);
+}
+
+// ------------------------------------------------------------------- entrance / exit animation
+
+void play_in(MdfxSource *ctx)
+{
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	// Going live and a show transition both start it in the same moment: once is enough
+	if (ctx->anim_phase == AnimPhase::Entering && ctx->anim_clock < 0.1)
+		return;
+	ctx->anim_phase = AnimPhase::Entering;
+	ctx->anim_clock = 0.0;
+	ctx->anim_driven = false;
+}
+
+void play_out(MdfxSource *ctx)
+{
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	if (ctx->anim_phase == AnimPhase::Leaving || ctx->anim_phase == AnimPhase::Gone)
+		return;
+	ctx->anim_phase = AnimPhase::Leaving;
+	ctx->anim_clock = 0.0;
+	ctx->anim_driven = false;
+}
+
+void tick_anim(MdfxSource *ctx, float seconds)
+{
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	ctx->anim_clock += seconds;
+	switch (ctx->anim_phase) {
+	case AnimPhase::Entering:
+		if (ctx->anim_clock >= ctx->anim_in_total)
+			ctx->anim_phase = AnimPhase::Rest;
+		break;
+	case AnimPhase::Leaving:
+		if (ctx->anim_driven) {
+			// The transition no longer draws the source (it ended or was cut): back in place, so
+			// any other scene that shows this source keeps showing it
+			if (os_gettime_ns() - ctx->anim_driven_ns > 300000000ull)
+				ctx->anim_phase = AnimPhase::Rest;
+		} else if (ctx->anim_clock >= ctx->anim_out_total) {
+			ctx->anim_phase = AnimPhase::Gone;
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+// What render needs to pose the layers this frame
+struct AnimFrame {
+	AnimPhase phase = AnimPhase::Rest;
+	double elapsed = 0.0;
+};
+
+AnimFrame anim_frame(MdfxSource *ctx)
+{
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	AnimFrame f;
+	f.phase = ctx->anim_phase;
+	f.elapsed = (ctx->anim_phase == AnimPhase::Leaving && ctx->anim_driven)
+			    ? static_cast<double>(ctx->anim_t) * ctx->anim_out_total
+			    : ctx->anim_clock;
+	return f;
+}
+
+void source_activate(void *data)
+{
+	play_in(static_cast<MdfxSource *>(data));
+}
+
+void source_deactivate(void *data)
+{
+	auto *ctx = static_cast<MdfxSource *>(data);
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	ctx->anim_phase = AnimPhase::Rest;
+	ctx->anim_driven = false;
+}
+
+void hotkey_in(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (pressed)
+		play_in(static_cast<MdfxSource *>(data));
+}
+
+void hotkey_out(void *data, obs_hotkey_id, obs_hotkey_t *, bool pressed)
+{
+	if (pressed)
+		play_out(static_cast<MdfxSource *>(data));
+}
+
+MdfxSource *mdfx_data(obs_source_t *source)
+{
+	if (!source)
+		return nullptr;
+	const char *id = obs_source_get_unversioned_id(source);
+	if (!id || std::strcmp(id, "mdfx_source") != 0)
+		return nullptr;
+	return static_cast<MdfxSource *>(obs_obj_get_data(source));
 }
 
 // ------------------------------------------------------------------- live glass: where the source is
@@ -928,6 +1069,121 @@ void draw_heading_fx(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_
 	gs_matrix_pop();
 }
 
+// One layer at rest: its Markdown body, then its GPU FX headings, at (lx, ly) of the source
+void draw_layer(MdfxSource *ctx, GpuLayer &gl, float lx, float ly, float op)
+{
+	if (gl.body_texture) {
+		gs_matrix_push();
+		gs_matrix_translate3f(lx, ly, 0.0f);
+		gs_blend_state_push();
+		gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+		if (ctx->fx_effect) {
+			gs_effect_set_texture(ctx->fx_params.image, gl.body_texture);
+			gs_effect_set_float(ctx->fx_params.layer_opacity, op);
+			while (gs_effect_loop(ctx->fx_effect, "DrawPremul"))
+				gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
+		} else {
+			gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+			gs_effect_set_texture(gs_effect_get_param_by_name(def, "image"), gl.body_texture);
+			while (gs_effect_loop(def, "Draw"))
+				gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
+		}
+		gs_blend_state_pop();
+		gs_matrix_pop();
+	}
+
+	for (auto &h : gl.headings)
+		draw_heading_gpu(ctx, h, lx, ly, op);
+}
+
+// One layer in the middle of its entrance or exit. The layer is drawn as at rest into rt_anim (sized to
+// everything it paints, glow padding of the headings included), and that texture is drawn with the
+// pose: moved and scaled around the layer center, faded, wiped and blurred.
+void draw_layer_posed(MdfxSource *ctx, GpuLayer &gl, const Layer &layer, const LayerPose &pose, float op)
+{
+	if (pose.alpha <= 0.0f || pose.scale <= 0.0f || pose.reveal <= 0.0f)
+		return;
+
+	const float lx = static_cast<float>(layer.rect.x);
+	const float ly = static_cast<float>(layer.rect.y);
+	if (!ctx->anim_effect) {
+		// No shader: at least the opacity and the movement
+		gs_matrix_push();
+		gs_matrix_translate3f(pose.tx, pose.ty, 0.0f);
+		draw_layer(ctx, gl, lx, ly, op * pose.alpha);
+		gs_matrix_pop();
+		return;
+	}
+
+	// Bounds of what the layer paints, in layer px
+	float x0 = 0.0f, y0 = 0.0f;
+	float x1 = static_cast<float>(gl.body_width), y1 = static_cast<float>(gl.body_height);
+	for (const auto &h : gl.headings) {
+		if (!h.texture)
+			continue;
+		x0 = std::min(x0, static_cast<float>(h.draw_x));
+		y0 = std::min(y0, static_cast<float>(h.draw_y));
+		x1 = std::max(x1, static_cast<float>(h.draw_x) + static_cast<float>(h.tex_width));
+		y1 = std::max(y1, static_cast<float>(h.draw_y) + static_cast<float>(h.tex_height));
+	}
+	const uint32_t w =
+		static_cast<uint32_t>(std::clamp(std::ceil(x1 - x0), 0.0f, static_cast<float>(kMaxCanvasSize)));
+	const uint32_t h =
+		static_cast<uint32_t>(std::clamp(std::ceil(y1 - y0), 0.0f, static_cast<float>(kMaxCanvasSize)));
+	if (w == 0 || h == 0)
+		return;
+
+	if (!gl.rt_anim)
+		gl.rt_anim = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
+	if (!gl.rt_anim)
+		return;
+
+	gs_texrender_reset(gl.rt_anim);
+	if (!gs_texrender_begin(gl.rt_anim, w, h))
+		return;
+	vec4 clear_col;
+	vec4_zero(&clear_col);
+	gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+	// Source coordinates, so the layer draws exactly as at rest (live glass keeps its place too)
+	gs_ortho(lx + x0, lx + x0 + static_cast<float>(w), ly + y0, ly + y0 + static_cast<float>(h), -100.0f, 100.0f);
+	gs_matrix_push();
+	gs_matrix_identity();
+	draw_layer(ctx, gl, lx, ly, op);
+	gs_matrix_pop();
+	gs_texrender_end(gl.rt_anim);
+
+	gs_texture_t *tex = gs_texrender_get_texture(gl.rt_anim);
+	if (!tex)
+		return;
+
+	const float cx = lx + static_cast<float>(layer.rect.width) * 0.5f;
+	const float cy = ly + static_cast<float>(layer.rect.height) * 0.5f;
+	// The wipe runs over the painted bounds, its soft edge entering and leaving them whole
+	const float soft = std::max(24.0f, 0.06f * static_cast<float>(w));
+	const float reveal_px = -soft + pose.reveal * (static_cast<float>(w) + 2.0f * soft);
+
+	gs_effect_t *e = ctx->anim_effect;
+	vec2 size;
+	vec2_set(&size, static_cast<float>(w), static_cast<float>(h));
+	gs_effect_set_texture(gs_effect_get_param_by_name(e, "image"), tex);
+	gs_effect_set_vec2(gs_effect_get_param_by_name(e, "tex_size"), &size);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "opacity"), std::clamp(pose.alpha, 0.0f, 1.0f));
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "reveal_px"), reveal_px);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "soft_px"), soft);
+	gs_effect_set_float(gs_effect_get_param_by_name(e, "blur_px"), pose.blur);
+
+	gs_matrix_push();
+	gs_matrix_translate3f(cx + pose.tx, cy + pose.ty, 0.0f);
+	gs_matrix_scale3f(pose.scale, pose.scale, 1.0f);
+	gs_matrix_translate3f(lx + x0 - cx, ly + y0 - cy, 0.0f);
+	gs_blend_state_push();
+	gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
+	while (gs_effect_loop(e, "Draw"))
+		gs_draw_sprite(tex, 0, w, h);
+	gs_blend_state_pop();
+	gs_matrix_pop();
+}
+
 // Migrates a legacy Hito 2/3 source (which had `markdown` instead of `mdfx_composition`) into a Composition.
 Composition composition_from_settings(obs_data_t *settings)
 {
@@ -1046,6 +1302,17 @@ void source_update(void *data, obs_data_t *settings)
 			}
 		}
 
+		double in_total = 0.0, out_total = 0.0;
+		for (const auto &l : next.layers) {
+			in_total = std::max(in_total, l.anim_in.end());
+			out_total = std::max(out_total, l.anim_out.end());
+		}
+		{
+			std::lock_guard<std::mutex> anim_lock(ctx->anim_mutex);
+			ctx->anim_in_total = in_total;
+			ctx->anim_out_total = out_total;
+		}
+
 		ctx->comp = std::move(next);
 	}
 
@@ -1069,8 +1336,14 @@ void *source_create(obs_data_t *settings, obs_source_t *source)
 
 	obs_enter_graphics();
 	load_fx_effect(ctx);
+	load_anim_effect(ctx);
 	ctx->scene_rt = gs_texrender_create(GS_RGBA, GS_ZS_NONE);
 	obs_leave_graphics();
+
+	ctx->hotkey_in =
+		obs_hotkey_register_source(source, "mdfx.anim_in", obs_module_text("Anim.HotkeyIn"), hotkey_in, ctx);
+	ctx->hotkey_out =
+		obs_hotkey_register_source(source, "mdfx.anim_out", obs_module_text("Anim.HotkeyOut"), hotkey_out, ctx);
 
 	ctx->worker.start();
 	source_update(ctx, settings);
@@ -1080,6 +1353,8 @@ void *source_create(obs_data_t *settings, obs_source_t *source)
 void source_destroy(void *data)
 {
 	auto *ctx = static_cast<MdfxSource *>(data);
+	obs_hotkey_unregister(ctx->hotkey_in);
+	obs_hotkey_unregister(ctx->hotkey_out);
 	ctx->worker.stop();
 
 	obs_enter_graphics();
@@ -1093,6 +1368,10 @@ void source_destroy(void *data)
 	if (ctx->trace_effect) {
 		gs_effect_destroy(ctx->trace_effect);
 		ctx->trace_effect = nullptr;
+	}
+	if (ctx->anim_effect) {
+		gs_effect_destroy(ctx->anim_effect);
+		ctx->anim_effect = nullptr;
 	}
 	gs_texrender_destroy(ctx->scene_rt);
 	ctx->scene_rt = nullptr;
@@ -1184,6 +1463,7 @@ void source_video_tick(void *data, float seconds)
 	}
 
 	tick_glass(ctx);
+	tick_anim(ctx, seconds);
 }
 
 void source_video_render(void *data, gs_effect_t *)
@@ -1280,6 +1560,11 @@ void source_video_render(void *data, gs_effect_t *)
 		}
 	}
 
+	// After an exit (hotkey) nothing is drawn until the next entrance
+	const AnimFrame anim = anim_frame(ctx);
+	if (anim.phase == AnimPhase::Gone)
+		return;
+
 	// Optional solid canvas background
 	if (comp_snapshot.background.a > 0) {
 		gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
@@ -1311,30 +1596,16 @@ void source_video_render(void *data, gs_effect_t *)
 		const float ly = static_cast<float>(layer.rect.y);
 		const float op = static_cast<float>(std::clamp(layer.opacity, 0.0, 1.0));
 
-		// Static Markdown body of this layer
-		if (gl.body_texture) {
-			gs_matrix_push();
-			gs_matrix_translate3f(lx, ly, 0.0f);
-			gs_blend_state_push();
-			gs_blend_function(GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
-			if (ctx->fx_effect) {
-				gs_effect_set_texture(ctx->fx_params.image, gl.body_texture);
-				gs_effect_set_float(ctx->fx_params.layer_opacity, op);
-				while (gs_effect_loop(ctx->fx_effect, "DrawPremul"))
-					gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
-			} else {
-				gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-				gs_effect_set_texture(gs_effect_get_param_by_name(def, "image"), gl.body_texture);
-				while (gs_effect_loop(def, "Draw"))
-					gs_draw_sprite(gl.body_texture, 0, gl.body_width, gl.body_height);
-			}
-			gs_blend_state_pop();
-			gs_matrix_pop();
-		}
+		LayerPose pose;
+		if (anim.phase == AnimPhase::Entering)
+			pose = anim_pose(layer.anim_in, true, anim.elapsed, layer.rect.width, layer.rect.height);
+		else if (anim.phase == AnimPhase::Leaving)
+			pose = anim_pose(layer.anim_out, false, anim.elapsed, layer.rect.width, layer.rect.height);
 
-		// Animated GPU FX headings of this layer
-		for (auto &h : gl.headings)
-			draw_heading_gpu(ctx, h, lx, ly, op);
+		if (pose.at_rest())
+			draw_layer(ctx, gl, lx, ly, op);
+		else
+			draw_layer_posed(ctx, gl, layer, pose, op);
 	}
 }
 
@@ -1356,8 +1627,32 @@ void register_source()
 	info.update = source_update;
 	info.video_tick = source_video_tick;
 	info.video_render = source_video_render;
+	info.activate = source_activate;
+	info.deactivate = source_deactivate;
 
 	obs_register_source(&info);
+}
+
+bool anim_play_in(obs_source_t *source)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	play_in(ctx);
+	return true;
+}
+
+bool anim_drive_out(obs_source_t *source, float t)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	ctx->anim_phase = AnimPhase::Leaving;
+	ctx->anim_driven = true;
+	ctx->anim_t = std::clamp(t, 0.0f, 1.0f);
+	ctx->anim_driven_ns = os_gettime_ns();
+	return true;
 }
 
 } // namespace mdfx

@@ -18,8 +18,19 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #pragma once
 
+#include <obs.h>
+
 namespace mdfx {
 
 void register_source();
+// The "Markdown FX: animación" transition (mdfx-transition.cpp), for the show / hide of scene items
+void register_transition();
+
+// Entrance / exit animations, called by that transition. Both return false (and do nothing) when the
+// source is not a Markdown FX source.
+// Starts the entrance animation of every layer (as when the source goes live)
+bool anim_play_in(obs_source_t *source);
+// Poses the exit at t (0..1) of the hide transition: the exit of every layer is fitted into it
+bool anim_drive_out(obs_source_t *source, float t);
 
 } // namespace mdfx

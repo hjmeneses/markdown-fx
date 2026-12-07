@@ -55,6 +55,37 @@ Se escriben en el orden de la cadena: geometría (`wavy` o `glitch`) → color (
 
 `glass` y `crystal` leen la escena donde está la fuente, sin la fuente, igual que [Live Glass](https://github.com/hjmeneses/live-glass): siguen a la fuente si la mueves, escalas, rotas o recortas. Cuestan dibujar la escena una vez más por cuadro (una vez por fuente, no por título). Lo que hay debajo dentro de la misma fuente (otras capas) no se ve a través del vidrio. Donde no hay escena detrás (la vista previa del dock, un proyector de la fuente sola) se dibuja un vidrio aproximado.
 
+## Animaciones de entrada y salida
+
+Cada capa puede tener su propia animación de entrada y de salida. La salida es la entrada al revés: una capa que entra subiendo sale bajando por donde llegó.
+
+| Tipo | Qué hace |
+|---|---|
+| `fade` | Aparece / se desvanece |
+| `rise` | Sube desde abajo |
+| `drop` | Baja desde arriba |
+| `slide-left` | Llega desde la derecha |
+| `slide-right` | Llega desde la izquierda |
+| `pop` | Crece con un pequeño rebote |
+| `zoom` | Se acerca desde un poco más grande |
+| `wipe` | Se descubre de izquierda a derecha |
+| `blur` | Pasa de desenfocada a nítida |
+
+**Cuándo se reproducen:**
+
+- **Entrada:** cuando la fuente sale al aire (cambias a su escena o la muestras).
+- **Salida con el ojo de la lista de Fuentes:** en la fuente, clic derecho → **Transición al ocultar** → **Markdown FX: animación**, con la duración que quieras (por ejemplo 1000 ms). Mientras dura esa transición OBS sigue dibujando la fuente y la salida de cada capa se ajusta a ella. En **Transición al mostrar** hace la entrada.
+- **Atajos:** en Ajustes → Atajos, cada fuente tiene **Markdown FX: animación de entrada** y **de salida**. Después de la salida la fuente queda vacía hasta la siguiente entrada.
+
+Por ahora se configuran en la composición (Propiedades de la fuente → Composición JSON), en cada capa; la tarjeta del dock viene después:
+
+```json
+"animIn":  { "type": "rise", "duration": 0.8, "delay": 0 },
+"animOut": { "type": "fade", "duration": 0.5, "delay": 0 }
+```
+
+`duration` y `delay` van en segundos. Con `delay` las capas entran una tras otra.
+
 ## Ejemplos
 
 En [`examples/`](examples/) hay Markdown listo para pegar en una capa (inicio de stream, agenda, tabla de estado, insignia EN VIVO) y la composición completa de la captura de arriba.
@@ -104,6 +135,7 @@ A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and anima
 - **Canva-style dock:** contextual toolbar, a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards and a **Layers** panel. The raw Markdown stays hidden until you open it. Full undo/redo.
 - **Google Fonts:** a catalog of ~60 families. A family is downloaded the first time you pick it and cached in the plugin's config folder; nothing is installed system-wide.
 - **17 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `gradient`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `flare`, `trace`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `flare`, `trail`, `colors=#RRGGBB,#RRGGBB[,…]` (2–4 colours), `angle`, `flow`, `bg=#RRGGBB[AA]`. `gradient` paints the heading with your own colours at any angle; `flow` scrolls it on its own clock (0 = still). `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → flare → trace → lift → backdrop); the dock warns about anything it cannot apply.
+- **Entrance and exit animations** per layer: `fade`, `rise`, `drop`, `slide-left`, `slide-right`, `pop`, `zoom`, `wipe`, `blur`, each with its own duration and delay (`"animIn": {"type": "rise", "duration": 0.8, "delay": 0}` and `"animOut"` in the layer's JSON for now). The exit is the entrance played backwards. The entrance plays when the source goes live; the exit plays when the item is hidden with the **Markdown FX: animation** hide transition (the exit is fitted into its duration) or from the per-source hotkeys.
 
 **Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. Ready-made builds for Windows (`.zip`, unzip into `C:\ProgramData\obs-studio\plugins\`), macOS (`.pkg`) and Ubuntu (`.deb`) are on the [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest) page. Ready-to-paste examples are in [`examples/`](examples/).
 

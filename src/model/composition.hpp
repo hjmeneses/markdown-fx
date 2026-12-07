@@ -19,6 +19,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #pragma once
 
 #include "fx-config.hpp"
+#include "layer-anim.hpp"
 #include "render/layer-style.hpp"
 
 #include <cstdint>
@@ -53,6 +54,10 @@ struct Layer {
 	std::string group_id; // empty = null
 	// PowerPoint-style prompt shown in the dock while markdown is empty: "title", "body" or "".
 	std::string placeholder;
+	// Played when the source goes live, and when it is hidden with the "Markdown FX: animación"
+	// transition or a hotkey
+	LayerAnim anim_in;
+	LayerAnim anim_out;
 
 	bool operator==(const Layer &) const = default;
 };

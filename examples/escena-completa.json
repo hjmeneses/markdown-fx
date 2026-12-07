@@ -32,7 +32,17 @@
       "id": "l1",
       "locked": false,
       "opacity": 1.0,
-      "name": "Empezamos"
+      "name": "Empezamos",
+      "animIn": {
+        "type": "rise",
+        "duration": 0.9,
+        "delay": 0.0
+      },
+      "animOut": {
+        "type": "fade",
+        "duration": 0.5,
+        "delay": 0
+      }
     },
     {
       "visible": true,
@@ -61,7 +71,17 @@
       "id": "l2",
       "locked": false,
       "opacity": 1.0,
-      "name": "Agenda"
+      "name": "Agenda",
+      "animIn": {
+        "type": "slide-right",
+        "duration": 0.8,
+        "delay": 0.4
+      },
+      "animOut": {
+        "type": "fade",
+        "duration": 0.5,
+        "delay": 0
+      }
     },
     {
       "visible": true,
@@ -90,7 +110,17 @@
       "id": "l3",
       "locked": false,
       "opacity": 1.0,
-      "name": "Estado"
+      "name": "Estado",
+      "animIn": {
+        "type": "slide-left",
+        "duration": 0.8,
+        "delay": 0.6
+      },
+      "animOut": {
+        "type": "fade",
+        "duration": 0.5,
+        "delay": 0
+      }
     },
     {
       "visible": true,
@@ -119,7 +149,17 @@
       "id": "l4",
       "locked": false,
       "opacity": 1.0,
-      "name": "En vivo"
+      "name": "En vivo",
+      "animIn": {
+        "type": "pop",
+        "duration": 0.7,
+        "delay": 1.1
+      },
+      "animOut": {
+        "type": "fade",
+        "duration": 0.5,
+        "delay": 0
+      }
     }
   ],
   "schemaVersion": 1

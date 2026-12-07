@@ -86,6 +86,7 @@ target_sources(
     src/plugin-main.cpp
     src/source/mdfx-source.hpp
     src/source/mdfx-source.cpp
+    src/source/mdfx-transition.cpp
     src/dock/mdfx-dock.hpp
     src/dock/mdfx-dock.cpp
     src/dock/undo-commands.hpp
@@ -123,6 +124,8 @@ target_sources(
     src/model/fx-config.cpp
     src/model/composition.hpp
     src/model/composition.cpp
+    src/model/layer-anim.hpp
+    src/model/layer-anim.cpp
     src/model/templates.hpp
     src/model/templates.cpp
     src/render/layer-style.hpp

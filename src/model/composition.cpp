@@ -381,6 +381,22 @@ bool parse_composition_json(const std::string &json_str, Composition &out, std::
 }
 
 namespace {
+// {"type": "rise", "duration": 0.6, "delay": 0}; missing, unknown or invalid = no animation
+LayerAnim parse_anim(const json &lj, const char *key)
+{
+	LayerAnim a;
+	if (!lj.contains(key) || !lj[key].is_object())
+		return a;
+	const auto &aj = lj[key];
+	if (aj.contains("type") && aj["type"].is_string())
+		a.kind = anim_kind_from_name(aj["type"].get<std::string>());
+	if (aj.contains("duration") && aj["duration"].is_number())
+		a.duration = clamp_d(aj["duration"].get<double>(), kMinAnimDuration, kMaxAnimDuration, 0.6);
+	if (aj.contains("delay") && aj["delay"].is_number())
+		a.delay = clamp_d(aj["delay"].get<double>(), 0.0, kMaxAnimDelay, 0.0);
+	return a;
+}
+
 bool parse_composition_json_impl(const std::string &json_str, Composition &out, std::string *error)
 {
 	if (json_str.empty()) {
@@ -507,6 +523,9 @@ bool parse_composition_json_impl(const std::string &json_str, Composition &out, 
 					l.placeholder = ph;
 			}
 
+			l.anim_in = parse_anim(lj, "animIn");
+			l.anim_out = parse_anim(lj, "animOut");
+
 			if (lj.contains("groupId") && lj["groupId"].is_string()) {
 				const std::string gid = lj["groupId"].get<std::string>();
 				for (const auto &g : comp.groups) {
@@ -585,6 +604,14 @@ std::string serialize_composition_json(const Composition &comp)
 			lj["groupId"] = l.group_id;
 		if (!l.placeholder.empty())
 			lj["placeholder"] = l.placeholder;
+		auto put_anim = [&lj](const char *key, const LayerAnim &a) {
+			if (a.active())
+				lj[key] = {{"type", anim_kind_name(a.kind)},
+					   {"duration", a.duration},
+					   {"delay", a.delay}};
+		};
+		put_anim("animIn", l.anim_in);
+		put_anim("animOut", l.anim_out);
 		jlayers.push_back(std::move(lj));
 	}
 	j["layers"] = std::move(jlayers);

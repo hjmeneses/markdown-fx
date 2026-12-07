@@ -1,0 +1,94 @@
+// Markdown FX: entrance / exit animation of a layer. The layer (body + headings with their effects)
+// is drawn into a texture first; this draws that texture with the pose of the moment: opacity, the
+// wipe edge and the blur. Position and scale come from the matrix.
+
+uniform float4x4 ViewProj;
+uniform texture2d image;
+
+uniform float2 tex_size;   // px
+uniform float opacity;     // [0..1]
+uniform float reveal_px;   // wipe: everything left of this x (texture px) is visible
+uniform float soft_px;     // width of the wipe edge
+uniform float blur_px;     // radius, 0 = sharp
+
+// Scene transition (both sides are scenes, not a Markdown FX source): plain crossfade
+uniform texture2d tex_a;
+uniform texture2d tex_b;
+uniform float fade_t;
+
+sampler_state def_sampler {
+	Filter   = Linear;
+	AddressU = Clamp;
+	AddressV = Clamp;
+};
+
+struct VertInOut {
+	float4 pos : POSITION;
+	float2 uv  : TEXCOORD0;
+};
+
+VertInOut VSDefault(VertInOut vert_in)
+{
+	VertInOut vert_out;
+	vert_out.pos = mul(float4(vert_in.pos.xyz, 1.0), ViewProj);
+	vert_out.uv  = vert_in.uv;
+	return vert_out;
+}
+
+// Outside the texture is transparent (Clamp would smear the edge pixels into the blur)
+float4 sample_in(float2 uv)
+{
+	float inside = step(0.0, uv.x) * step(uv.x, 1.0) * step(0.0, uv.y) * step(uv.y, 1.0);
+	return image.Sample(def_sampler, uv) * inside;
+}
+
+float4 PSAnim(VertInOut vert_in) : TARGET
+{
+	float4 c;
+	if (blur_px < 0.5) {
+		c = sample_in(vert_in.uv);
+	} else {
+		// 7 x 7 Gaussian taps spread over the radius: enough for a short, moving blur
+		float2 step_uv = blur_px / (3.0 * tex_size);
+		float4 acc = float4(0.0, 0.0, 0.0, 0.0);
+		float wsum = 0.0;
+		for (int j = -3; j <= 3; j++) {
+			for (int i = -3; i <= 3; i++) {
+				float2 o = float2(float(i), float(j));
+				float w = exp(-dot(o, o) / 4.5);
+				acc += sample_in(vert_in.uv + o * step_uv) * w;
+				wsum += w;
+			}
+		}
+		c = acc / wsum;
+	}
+
+	float x = vert_in.uv.x * tex_size.x;
+	float shown = saturate((reveal_px - x) / max(soft_px, 1.0) + 0.5);
+	return c * (opacity * shown);
+}
+
+float4 PSFade(VertInOut vert_in) : TARGET
+{
+	float4 a = tex_a.Sample(def_sampler, vert_in.uv);
+	float4 b = tex_b.Sample(def_sampler, vert_in.uv);
+	return lerp(a, b, fade_t);
+}
+
+technique Draw
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSAnim(vert_in);
+	}
+}
+
+technique Fade
+{
+	pass
+	{
+		vertex_shader = VSDefault(vert_in);
+		pixel_shader  = PSFade(vert_in);
+	}
+}

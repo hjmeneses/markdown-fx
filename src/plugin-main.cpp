@@ -41,6 +41,7 @@ bool obs_module_load(void)
 	mdfx::FontManager::instance()->loadCache();
 
 	mdfx::register_source();
+	mdfx::register_transition();
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
 	auto *dock = new MdfxDock(main);
