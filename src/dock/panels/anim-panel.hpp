@@ -50,6 +50,8 @@ signals:
 	// commit_now: a card was chosen (own undo step); false while dragging a slider (merged undo step)
 	void animEdited(const mdfx::LayerAnim &in, const mdfx::LayerAnim &out, bool commit_now);
 	void previewRequested(bool entering);
+	// Plays it on the real OBS source (seen in OBS's preview, and on air if it is live)
+	void sourcePlayRequested(bool entering);
 
 private:
 	struct SliderRow {
@@ -75,6 +77,7 @@ private:
 	QWidget *controls_ = nullptr;
 	SliderRow duration_, delay_;
 	QToolButton *play_ = nullptr;
+	QToolButton *play_source_ = nullptr;
 	QLabel *hint_ = nullptr;
 
 	// Hovered card animation

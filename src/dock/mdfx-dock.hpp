@@ -113,6 +113,12 @@ private:
 	void toggleSelectedLocked();
 	void openMarkdownEditor();
 
+	// ▶ with the GPU view open: the animation plays on a private copy of the source, rendered there
+	// (what is on air is never touched), then the view goes back to the real source
+	void playGpuAnimation(bool entering);
+	void pollGpuAnimation(int token, bool entering, double total, int waited_ms);
+	void endGpuAnimation();
+
 	// OBS callbacks
 	static void onFrontendEvent(enum obs_frontend_event event, void *data);
 	static void onObsStructure(void *data, calldata_t *cd);
@@ -130,6 +136,8 @@ private:
 	std::string selected_id_;
 	QUndoStack *undo_stack_ = nullptr;
 	QTimer refresh_timer_;
+	OBSSource anim_preview_src_;
+	int anim_preview_token_ = 0;
 
 	// Header
 	QGridLayout *header_grid_ = nullptr;

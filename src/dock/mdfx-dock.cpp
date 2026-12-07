@@ -23,6 +23,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include "obs-preview.hpp"
 #include "undo-commands.hpp"
 #include "panels/anim-panel.hpp"
+#include "source/mdfx-source.hpp"
 #include "panels/effects-panel.hpp"
 #include "panels/text-panel.hpp"
 #include "widgets/card-button.hpp"
@@ -430,8 +431,36 @@ void MdfxDock::connectSignals()
 					       nl.anim_out = out;
 				       });
 		});
-	connect(anim_panel_, &mdfx::AnimPanel::previewRequested, this,
-		[this](bool entering) { canvas_view_->playAnimation(entering); });
+	connect(anim_panel_, &mdfx::AnimPanel::previewRequested, this, [this](bool entering) {
+		canvas_view_->playAnimation(entering);
+		playGpuAnimation(entering);
+	});
+	connect(anim_panel_, &mdfx::AnimPanel::sourcePlayRequested, this, [this](bool entering) {
+		if (!active_source_)
+			return;
+		OBSSourceAutoRelease real = obs_weak_source_get_source(active_source_);
+		if (!real)
+			return;
+		endGpuAnimation(); // the GPU view shows the real source
+		// The source plays what the dock shows, even with "En vivo" off
+		if (!chk_live_->isChecked())
+			pushToActiveSource(comp_);
+		if (entering) {
+			mdfx::anim_play_in(real);
+			return;
+		}
+		mdfx::anim_play_out(real);
+		// An exit leaves the source empty: back in place a moment after it ends
+		double total = 0.0;
+		for (const auto &l : comp_.layers)
+			total = std::max(total, l.anim_out.end());
+		OBSWeakSourceAutoRelease weak = obs_source_get_weak_source(real);
+		QTimer::singleShot(static_cast<int>((total + 1.0) * 1000.0), this, [w = OBSWeakSource(weak.Get())] {
+			OBSSourceAutoRelease s = obs_weak_source_get_source(w);
+			if (s)
+				mdfx::anim_reset(s);
+		});
+	});
 
 	// Contextual bar
 	using mdfx::ContextToolbar;
@@ -698,6 +727,65 @@ void MdfxDock::refreshSources()
 			gpu_preview_->setSource(nullptr);
 		syncAllUi();
 	}
+}
+
+void MdfxDock::playGpuAnimation(bool entering)
+{
+	endGpuAnimation();
+	if (!gpu_preview_ || !gpu_preview_->isVisible() || !active_source_)
+		return;
+	OBSSourceAutoRelease real = obs_weak_source_get_source(active_source_);
+	if (!real)
+		return;
+	// The composition as the dock has it (it may not be applied yet when "En vivo" is off)
+	OBSDataAutoRelease settings = obs_data_create();
+	obs_data_apply(settings, OBSDataAutoRelease(obs_source_get_settings(real)));
+	obs_data_set_string(settings, "mdfx_composition", mdfx::serialize_composition_json(comp_).c_str());
+	OBSSourceAutoRelease copy = obs_source_create_private(kSourceId, "mdfx-anim-preview", settings);
+	if (!copy)
+		return;
+	anim_preview_src_ = copy.Get();
+
+	double total = 0.0;
+	for (const auto &l : comp_.layers)
+		total = std::max(total, (entering ? l.anim_in : l.anim_out).end());
+	pollGpuAnimation(anim_preview_token_, entering, total, 0);
+}
+
+// Waits until the copy has rasterized every layer, so the animation starts on its first frame
+void MdfxDock::pollGpuAnimation(int token, bool entering, double total, int waited_ms)
+{
+	if (token != anim_preview_token_ || !anim_preview_src_)
+		return;
+	if (!mdfx::anim_ready(anim_preview_src_) && waited_ms < 3000) {
+		QTimer::singleShot(30, this, [this, token, entering, total, waited_ms] {
+			pollGpuAnimation(token, entering, total, waited_ms + 30);
+		});
+		return;
+	}
+	if (entering)
+		mdfx::anim_play_in(anim_preview_src_);
+	else
+		mdfx::anim_play_out(anim_preview_src_);
+	gpu_preview_->setSource(anim_preview_src_);
+	// After an exit the empty source stays a moment, then the real one is back
+	const int hold_ms = static_cast<int>((total + (entering ? 0.6 : 1.0)) * 1000.0);
+	QTimer::singleShot(hold_ms, this, [this, token] {
+		if (token == anim_preview_token_)
+			endGpuAnimation();
+	});
+}
+
+void MdfxDock::endGpuAnimation()
+{
+	++anim_preview_token_;
+	if (!anim_preview_src_)
+		return;
+	if (gpu_preview_) {
+		OBSSourceAutoRelease real = active_source_ ? obs_weak_source_get_source(active_source_) : nullptr;
+		gpu_preview_->setSource(real);
+	}
+	anim_preview_src_ = nullptr;
 }
 
 void MdfxDock::selectSourceByName(const std::string &name)

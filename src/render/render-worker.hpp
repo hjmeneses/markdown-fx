@@ -55,6 +55,8 @@ public:
 	void submit(LayerRenderRequest request);
 	void cancel_layer(const std::string &layer_id);
 	std::vector<RenderResult> take_results();
+	// Nothing queued and nothing being rasterized: every submitted layer has its result
+	bool idle();
 
 private:
 	void run();
@@ -65,6 +67,7 @@ private:
 	std::deque<std::string> queue_;
 	std::vector<RenderResult> ready_;
 	bool stopping_ = false;
+	bool busy_ = false;
 	std::thread thread_;
 };
 

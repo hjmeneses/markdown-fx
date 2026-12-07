@@ -284,6 +284,13 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 	play_->setCursor(Qt::PointingHandCursor);
 	col->addWidget(play_);
 
+	play_source_ = new QToolButton(body);
+	play_source_->setToolButtonStyle(Qt::ToolButtonTextOnly);
+	play_source_->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
+	play_source_->setCursor(Qt::PointingHandCursor);
+	play_source_->setToolTip(T("Dock.Anim.PlaySourceTip"));
+	col->addWidget(play_source_);
+
 	hint_ = new QLabel(body);
 	hint_->setObjectName("mdfxHint");
 	hint_->setWordWrap(true);
@@ -295,6 +302,7 @@ AnimPanel::AnimPanel(QWidget *parent) : QWidget(parent)
 	connect(tab_in_, &QToolButton::clicked, this, [this] { showSide(true); });
 	connect(tab_out_, &QToolButton::clicked, this, [this] { showSide(false); });
 	connect(play_, &QToolButton::clicked, this, [this] { emit previewRequested(entering_); });
+	connect(play_source_, &QToolButton::clicked, this, [this] { emit sourcePlayRequested(entering_); });
 
 	auto onSlider = [this] {
 		if (syncing_ || !enabled_)
@@ -380,6 +388,8 @@ void AnimPanel::sync()
 
 	play_->setText(QStringLiteral("▶  ") + T(entering_ ? "Dock.Anim.PlayIn" : "Dock.Anim.PlayOut"));
 	play_->setEnabled(enabled_);
+	play_source_->setText(T(entering_ ? "Dock.Anim.PlaySourceIn" : "Dock.Anim.PlaySourceOut"));
+	play_source_->setEnabled(enabled_);
 
 	hint_->setText(!enabled_ ? T("Dock.Anim.HintNoLayer")
 				 : T(entering_ ? "Dock.Anim.HintIn" : "Dock.Anim.HintOut"));

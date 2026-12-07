@@ -1702,6 +1702,40 @@ bool anim_play_in(obs_source_t *source)
 	return true;
 }
 
+bool anim_play_out(obs_source_t *source)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	play_out(ctx);
+	return true;
+}
+
+bool anim_reset(obs_source_t *source)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	ctx->anim_phase = AnimPhase::Rest;
+	ctx->anim_driven = false;
+	return true;
+}
+
+bool anim_ready(obs_source_t *source)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	{
+		std::lock_guard<std::mutex> lock(ctx->state_mutex);
+		// Before its first tick the source re-renders for the fonts; and every layer must be submitted
+		if (ctx->font_epoch != fonts::font_epoch() || ctx->render_keys.size() < ctx->comp.layers.size())
+			return false;
+	}
+	return ctx->worker.idle();
+}
+
 bool anim_drive_out(obs_source_t *source, float t)
 {
 	MdfxSource *ctx = mdfx_data(source);

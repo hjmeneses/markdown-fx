@@ -84,6 +84,12 @@ std::vector<RenderResult> RenderWorker::take_results()
 	return out;
 }
 
+bool RenderWorker::idle()
+{
+	std::lock_guard<std::mutex> lock(mutex_);
+	return pending_.empty() && !busy_;
+}
+
 void RenderWorker::run()
 {
 	HtmlRasterizer rasterizer;
@@ -96,6 +102,7 @@ void RenderWorker::run()
 		LayerRenderRequest job;
 		{
 			std::unique_lock<std::mutex> lock(mutex_);
+			busy_ = false; // the previous job is done (its result, if any, is in ready_)
 			cv_.wait(lock, [this] { return stopping_ || !pending_.empty(); });
 			if (stopping_)
 				break;
@@ -109,6 +116,7 @@ void RenderWorker::run()
 					job = std::move(it->second);
 					pending_.erase(it);
 					found = true;
+					busy_ = true;
 					break;
 				}
 			}

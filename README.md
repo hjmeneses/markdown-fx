@@ -82,7 +82,7 @@ Cada capa puede tener su propia animación de entrada y de salida, completa o po
 - **Salida con el ojo de la lista de Fuentes:** en la fuente, clic derecho → **Transición al ocultar** → **Markdown FX: animación**, con la duración que quieras (por ejemplo 1000 ms). Mientras dura esa transición OBS sigue dibujando la fuente y la salida de cada capa se ajusta a ella. En **Transición al mostrar** hace la entrada.
 - **Atajos:** en Ajustes → Atajos, cada fuente tiene **Markdown FX: animación de entrada** y **de salida**. Después de la salida la fuente queda vacía hasta la siguiente entrada.
 
-Se eligen en la pestaña **Animar** del dock: con una capa seleccionada, **Entrada** o **Salida**, una tarjeta (al pasar el mouse muestra su animación), **Por** (capa, línea, palabra o letra), **Duración** y **Retraso**. Con Retraso las capas entran una tras otra. **▶ Ver entrada / Ver salida** reproduce la de todas las capas en el lienzo del dock, sin tocar lo que sale al aire.
+Se eligen en la pestaña **Animar** del dock: con una capa seleccionada, **Entrada** o **Salida**, una tarjeta (al pasar el mouse muestra su animación), **Por** (capa, línea, palabra o letra), **Duración** y **Retraso**. Con Retraso las capas entran una tras otra. **▶ Ver entrada / Ver salida** reproduce la de todas las capas en el lienzo del dock (y en **Vista GPU**, con el render real, sobre una copia privada de la fuente), sin tocar lo que sale al aire. **Reproducir en la fuente** la dispara en la fuente real de OBS: se ve en la vista previa de OBS y, si la fuente está al aire, en la transmisión.
 
 En la composición (Propiedades de la fuente → Composición JSON) quedan así, en cada capa:
 
