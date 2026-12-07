@@ -449,17 +449,8 @@ void MdfxDock::connectSignals()
 			mdfx::anim_play_in(real);
 			return;
 		}
+		// At its end the source hides (the eye in the Sources list goes off), as with its hotkey
 		mdfx::anim_play_out(real);
-		// An exit leaves the source empty: back in place a moment after it ends
-		double total = 0.0;
-		for (const auto &l : comp_.layers)
-			total = std::max(total, l.anim_out.end());
-		OBSWeakSourceAutoRelease weak = obs_source_get_weak_source(real);
-		QTimer::singleShot(static_cast<int>((total + 1.0) * 1000.0), this, [w = OBSWeakSource(weak.Get())] {
-			OBSSourceAutoRelease s = obs_weak_source_get_source(w);
-			if (s)
-				mdfx::anim_reset(s);
-		});
 	});
 
 	// Contextual bar

@@ -31,6 +31,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <graphics/vec2.h>
 #include <graphics/vec4.h>
 #include <obs-module.h>
+#include <obs.hpp>
 #include <plugin-support.h>
 #include <util/platform.h>
 
@@ -443,9 +444,68 @@ void play_out(MdfxSource *ctx)
 	ctx->anim_driven = false;
 }
 
+bool tick_anim_locked(MdfxSource *ctx, float seconds);
+
+// UI thread, after an exit played to its end (hotkey or the dock): the source hides like the eye of the
+// Sources list would, in every scene on screen (program, studio-mode preview, nested scenes and groups
+// that are showing), so showing it again plays the entrance. A source not in any scene on screen stays
+// empty until its next entrance, as before.
+void hide_after_exit_task(void *param)
+{
+	OBSWeakSourceAutoRelease weak = static_cast<obs_weak_source_t *>(param);
+	OBSSourceAutoRelease src = obs_weak_source_get_source(weak);
+	auto *ctx = static_cast<MdfxSource *>(src ? obs_obj_get_data(src) : nullptr);
+	if (!ctx)
+		return;
+	{
+		std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+		if (ctx->anim_phase != AnimPhase::Gone)
+			return; // an entrance started meanwhile
+	}
+	struct Ctx {
+		obs_source_t *target;
+		std::vector<OBSSceneItem> items;
+	} c{src, {}};
+	obs_enum_scenes(
+		[](void *p, obs_source_t *scene_source) {
+			auto *c = static_cast<Ctx *>(p);
+			if (!obs_source_showing(scene_source))
+				return true;
+			obs_scene_t *scene = obs_scene_from_source(scene_source);
+			if (!scene)
+				scene = obs_group_from_source(scene_source);
+			if (!scene)
+				return true;
+			obs_scene_enum_items(
+				scene,
+				[](obs_scene_t *, obs_sceneitem_t *item, void *p2) {
+					auto *c2 = static_cast<Ctx *>(p2);
+					if (obs_sceneitem_get_source(item) == c2->target && obs_sceneitem_visible(item))
+						c2->items.emplace_back(item);
+					return true;
+				},
+				c);
+			return true;
+		},
+		&c);
+	for (auto &item : c.items)
+		obs_sceneitem_set_visible(item, false);
+}
+
 void tick_anim(MdfxSource *ctx, float seconds)
 {
-	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	bool hide = false;
+	{
+		std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+		hide = tick_anim_locked(ctx, seconds);
+	}
+	if (hide)
+		obs_queue_task(OBS_TASK_UI, hide_after_exit_task, obs_source_get_weak_source(ctx->source), false);
+}
+
+// True when an exit has just ended (the source is now empty)
+bool tick_anim_locked(MdfxSource *ctx, float seconds)
+{
 	ctx->anim_clock += seconds;
 	switch (ctx->anim_phase) {
 	case AnimPhase::Entering:
@@ -460,11 +520,13 @@ void tick_anim(MdfxSource *ctx, float seconds)
 				ctx->anim_phase = AnimPhase::Rest;
 		} else if (ctx->anim_clock >= ctx->anim_out_total) {
 			ctx->anim_phase = AnimPhase::Gone;
+			return true;
 		}
 		break;
 	default:
 		break;
 	}
+	return false;
 }
 
 // What render needs to pose the layers this frame
@@ -1742,6 +1804,9 @@ bool anim_drive_out(obs_source_t *source, float t)
 	if (!ctx)
 		return false;
 	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	// Already gone (its exit played, and now it is being hidden with this transition): stays empty
+	if (ctx->anim_phase == AnimPhase::Gone)
+		return true;
 	ctx->anim_phase = AnimPhase::Leaving;
 	ctx->anim_driven = true;
 	ctx->anim_t = std::clamp(t, 0.0f, 1.0f);
