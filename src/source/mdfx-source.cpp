@@ -1773,6 +1773,36 @@ bool anim_play_out(obs_source_t *source)
 	return true;
 }
 
+bool anim_status(obs_source_t *source, AnimStatus &status, float &progress)
+{
+	MdfxSource *ctx = mdfx_data(source);
+	if (!ctx)
+		return false;
+	std::lock_guard<std::mutex> lock(ctx->anim_mutex);
+	progress = 1.0f;
+	switch (ctx->anim_phase) {
+	case AnimPhase::Entering:
+		status = AnimStatus::Entering;
+		if (ctx->anim_in_total > 0.0)
+			progress = static_cast<float>(std::clamp(ctx->anim_clock / ctx->anim_in_total, 0.0, 1.0));
+		break;
+	case AnimPhase::Leaving:
+		status = AnimStatus::Leaving;
+		if (ctx->anim_driven)
+			progress = ctx->anim_t;
+		else if (ctx->anim_out_total > 0.0)
+			progress = static_cast<float>(std::clamp(ctx->anim_clock / ctx->anim_out_total, 0.0, 1.0));
+		break;
+	case AnimPhase::Gone:
+		status = AnimStatus::Gone;
+		break;
+	default:
+		status = AnimStatus::Rest;
+		break;
+	}
+	return true;
+}
+
 bool anim_reset(obs_source_t *source)
 {
 	MdfxSource *ctx = mdfx_data(source);

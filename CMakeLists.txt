@@ -87,6 +87,8 @@ target_sources(
     src/source/mdfx-source.hpp
     src/source/mdfx-source.cpp
     src/source/mdfx-transition.cpp
+    src/dock/launcher-bar.hpp
+    src/dock/launcher-bar.cpp
     src/dock/mdfx-dock.hpp
     src/dock/mdfx-dock.cpp
     src/dock/undo-commands.hpp

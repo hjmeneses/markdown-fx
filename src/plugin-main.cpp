@@ -22,6 +22,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 #include <QMainWindow>
 
+#include "dock/launcher-bar.hpp"
 #include "dock/mdfx-dock.hpp"
 #include "fonts/font-manager.hpp"
 #include "source/mdfx-source.hpp"
@@ -49,6 +50,13 @@ bool obs_module_load(void)
 		delete dock;
 		obs_log(LOG_ERROR, "could not add the dock");
 		return false;
+	}
+
+	// One button per Markdown FX source on air, to play their entrances and exits during a stream
+	auto *launcher = new mdfx::LauncherBar(main);
+	if (!obs_frontend_add_dock_by_id("markdown-fx-launcher", obs_module_text("Launcher.Title"), launcher)) {
+		delete launcher;
+		obs_log(LOG_WARNING, "could not add the launcher dock");
 	}
 
 	obs_log(LOG_INFO, "plugin loaded successfully (version %s)", PLUGIN_VERSION);

@@ -32,12 +32,16 @@ void register_transition();
 bool anim_play_in(obs_source_t *source);
 // Poses the exit at t (0..1) of the hide transition: the exit of every layer is fitted into it
 bool anim_drive_out(obs_source_t *source, float t);
-// Starts the exit of every layer (as its hotkey); the source stays empty until the next entrance
+// Starts the exit of every layer (as its hotkey); when it ends the source hides in the scenes on screen
 bool anim_play_out(obs_source_t *source);
 // Ends any animation: every layer back in place
 bool anim_reset(obs_source_t *source);
 // Every layer of the composition is rasterized (its result waits for the next render): a source just
 // created can play an animation from its first frame. False while it is still rasterizing.
 bool anim_ready(obs_source_t *source);
+
+enum class AnimStatus { Rest, Entering, Leaving, Gone };
+// Where the source's animation is: its phase and how far into it (0..1). False if not a Markdown FX source.
+bool anim_status(obs_source_t *source, AnimStatus &status, float &progress);
 
 } // namespace mdfx
