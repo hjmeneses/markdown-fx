@@ -82,7 +82,7 @@ Cada capa puede tener su propia animación de entrada y de salida, completa o po
 - **Salida con el ojo de la lista de Fuentes:** en la fuente, clic derecho → **Transición al ocultar** → **Markdown FX: animación**, con la duración que quieras (por ejemplo 1000 ms). Mientras dura esa transición OBS sigue dibujando la fuente y la salida de cada capa se ajusta a ella. En **Transición al mostrar** hace la entrada.
 - **Atajos:** en Ajustes → Atajos, cada fuente tiene **Markdown FX: animación de entrada** y **de salida**. Al terminar la salida la fuente se oculta (se apaga su ojo en Fuentes) en las escenas que están en pantalla; al volver a mostrarla hace su entrada.
 
-Se eligen en la pestaña **Animar** del dock: con una capa seleccionada, **Entrada** o **Salida**, una tarjeta (al pasar el mouse muestra su animación), **Por** (capa, línea, palabra o letra), **Duración** y **Retraso**. Con Retraso las capas entran una tras otra. **▶ Ver entrada / Ver salida** reproduce la de todas las capas en el lienzo del dock (y en **Vista GPU**, con el render real, sobre una copia privada de la fuente), sin tocar lo que sale al aire. **Reproducir en la fuente** la dispara en la fuente real de OBS: se ve en la vista previa de OBS y, si la fuente está al aire, en la transmisión; al terminar una salida la fuente se oculta.
+Se eligen en la pestaña **Animar** del dock: con una capa seleccionada, **Entrada** o **Salida**, una tarjeta (al pasar el mouse muestra su animación), **Por** (capa, línea, palabra o letra), **Duración** y **Retraso**. Con Retraso las capas entran una tras otra. **▶ Ver entrada / Ver salida** reproduce la de todas las capas en el lienzo del dock (y en **Vista GPU**, con el render real, sobre una copia privada de la fuente), sin tocar lo que sale al aire. **▶ Ver en la fuente** la dispara en la fuente real de OBS: se ve en la vista previa de OBS y, si la fuente está al aire, en la transmisión; al terminar una salida la fuente se oculta.
 
 **Lanzador.** Para disparar animaciones durante la transmisión sin tener abierto el dock grande, abre **Paneles → Markdown FX: lanzador**: una barra delgada con un botón por cada fuente Markdown FX de la escena al aire (en Modo Estudio, la de Programa; incluye grupos y escenas anidadas). ● = visible, ○ = oculta. Un clic en una fuente oculta la muestra con su entrada; en una visible reproduce su salida y la oculta al terminar, aunque no tenga configurada la transición al ocultar. Mientras anima, una barrita muestra el avance y otro clic se ignora. **✎ Panel** abre el dock de Markdown FX. Las fuentes que no caben quedan en **⋯**.
 
@@ -138,18 +138,128 @@ Siguiendo las [directrices de recursos de OBS](https://obsproject.com/forum/reso
 
 ## English
 
-A native **OBS Studio** source (C++ / Qt) that renders styled Markdown and animates its headings on the GPU, edited from a Canva-style dock.
+A native **OBS Studio** source (C++ and Qt) that renders styled Markdown and animates its headings on the GPU: waves, glitch, rainbow, neon, outline, echo, pill and more. It is edited from a Canva-style dock, with templates, on-demand Google Fonts and effect cards.
 
-- **Markdown FX source:** GFM Markdown parsed with MD4C and laid out with litehtml on a background thread; no Browser Source or CEF. Several Markdown layers per source, each with its own position, font, size, colour and opacity, and groups.
-- **Canva-style dock:** contextual toolbar, a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards, an **Animate** panel (entrance and exit of each layer) and a **Layers** panel. Double-click a layer to edit its text without the effect code (kept, and changed in Effects); **Ctrl + double-click** or the `</>` button opens the full Markdown. Full undo/redo.
-- **Google Fonts:** a catalog of ~60 families. A family is downloaded the first time you pick it and cached in the plugin's config folder; nothing is installed system-wide.
-- **17 GPU effects** for headings, up to 6 per heading, from the Effects panel or written after a heading: `# Live now {fx=wavy+aurora+glow speed=0.4}`. Effects: `wavy`, `glitch`, `rainbow`, `aurora`, `crystal`, `gradient`, `hollow`, `pulse`, `echo`, `glow`, `neon`, `flare`, `trace`, `lift`, `pill`, `glass`, `squircle`; parameters `amplitude`, `frequency`, `speed`, `glitch`, `stroke`, `echo`, `glow`, `shadow`, `blur`, `refraction`, `flare`, `trail`, `colors=#RRGGBB,#RRGGBB[,…]` (2–4 colours), `angle`, `flow`, `bg=#RRGGBB[AA]`. `gradient` paints the heading with your own colours at any angle; `flow` scrolls it on its own clock (0 = still). `glass` and `crystal` refract and blur the scene behind the source, like [Live Glass](https://github.com/hjmeneses/live-glass). Write them in chain order (geometry → colour → hollow → pulse → echo → light → flare → trace → lift → backdrop); the dock warns about anything it cannot apply.
-- **Entrance and exit animations** per layer: `fade`, `rise`, `drop`, `slide-left`, `slide-right`, `pop`, `zoom`, `wipe`, `blur` and `typewriter`, for the whole layer or line by line, word by word or letter by letter (`"by": "word"`), each with its own duration and delay, picked in the dock's **Animate** tab (cards that play on hover, and **▶** to preview every layer on the dock's canvas without touching the live output); in the layer's JSON they are `"animIn": {"type": "rise", "duration": 0.8, "delay": 0}` and `"animOut"`. The exit is the entrance played backwards. The entrance plays when the source goes live; the exit plays when the item is hidden with the **Markdown FX: animation** hide transition (the exit is fitted into its duration) or from the per-source hotkeys; when an exit ends the source is hidden (its eye in Sources turns off), and showing it again plays the entrance.
-- **Launcher dock** (**Docks → Markdown FX: launcher**): a thin bar with one button per Markdown FX source in the scene on air (program in studio mode, groups and nested scenes included), so the big dock can stay closed during a stream. A click on a hidden source shows it with its entrance; on a visible one it plays its exit and hides it when the exit ends, with or without a hide transition. A thin bar shows the progress while it animates, and clicks wait for it to finish. **✎ Panel** opens the Markdown FX dock; sources that do not fit go to **⋯**.
+![A scene made with Markdown FX: a heading with waves and aurora, a list with light running along its outline, a table with neon and flare, an ON AIR badge](docs/images/escena.webp)
 
-**Build:** like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate) with Qt: `cmake --preset windows-x64` and `cmake --build build_x64 --config RelWithDebInfo`. Ready-made builds for Windows (`.zip`, unzip into `C:\ProgramData\obs-studio\plugins\`), macOS (`.pkg`) and Ubuntu (`.deb`) are on the [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest) page. Ready-to-paste examples are in [`examples/`](examples/).
+### What it does
 
-**Platforms:** Windows renders with Direct2D/DirectWrite and downloads fonts with WinHTTP. macOS and Linux render with QPainter and download with libcurl; they are built in CI, and on Linux (Ubuntu 26.04) rendering and font downloads were tested outside OBS, but they still need a try inside OBS on Linux and on a Mac. Pick the renderer at build time with `-DMDFX_RENDERER=d2d` or `qt` (`qt` also works on Windows).
+- **`Markdown FX` source:** GFM Markdown (tables, strikethrough, task lists) parsed with [MD4C](https://github.com/mity/md4c) and laid out with [litehtml](https://github.com/litehtml/litehtml) on a background thread, so OBS does not stall while you type. No Browser Source or CEF.
+- **Layers:** one source can hold several Markdown layers, each with its own position, font, size, colour and opacity, and they can be grouped.
+- **Canva-style dock:** a contextual toolbar (font, size, bold, colour, alignment, position), a **Text** panel with ready-made templates (animated title, lower third, neon, starting soon, quote, status table, checklist…), an **Effects** panel with cards, an **Animate** panel (entrance and exit of each layer) and a **Layers** panel. Double-click a layer to edit its text without the effect code (the effects are kept, and changed in Effects); **Ctrl + double-click** or the `</>` button opens the full Markdown. Undo and redo for everything.
+- **Google Fonts:** a catalog of ~60 families by category. A family downloads by itself the first time you pick it and is cached in the plugin's config folder; nothing is installed system-wide.
+- **17 GPU effects** for headings, combinable (up to 6 per heading).
+
+### Effects
+
+![The 17 effects, each applied to its own name, and a combination](docs/images/efectos.webp)
+
+![The animated effects: wavy, rainbow, aurora, glitch, pulse and trace](docs/images/animados.webp)
+
+Apply them from the **Effects** panel or write them at the end of a heading:
+
+```markdown
+# Welcome to the stream {fx=wavy+aurora+glow speed=0.4 glow=0.35}
+# ON AIR {fx=pill bg=#E11D48E6}
+# My brand {fx=gradient colors=#FDE047,#F97316,#DB2777 angle=90}
+# Neon {fx=neon+lift shadow=0.6}
+```
+
+| Effect | What it does | Parameters |
+|---|---|---|
+| `wavy` | Waves running through the letters | `amplitude` (0–64 px), `frequency` (0–4), `speed` |
+| `glitch` | Jumpy cuts and RGB split | `glitch` (0–1), `speed` |
+| `rainbow` | Moving rainbow gradient | `speed` |
+| `aurora` | Soft aurora-like gradient | `speed` |
+| `crystal` | Glass letters that refract what is behind them, tinted with the text colour | `blur` (0–40 px), `refraction` (−100–100 px) |
+| `gradient` | A gradient with your own colours (2 to 4) at any angle; still or moving | `colors=#RRGGBB,#RRGGBB[,…]`, `angle` (0–360°), `flow` (−2–2, 0 = still) |
+| `hollow` | Only the outline of the letters | `stroke` (0.5–12 px) |
+| `pulse` | Gentle heartbeat | `speed` |
+| `echo` | Offset copies behind | `echo` (0–64 px) |
+| `glow` | Glow | `glow` (0–1) |
+| `neon` | Neon tube in the text colour | `glow` (0–1) |
+| `flare` | Anamorphic flare: a streak of light crossing at the height of the letters (from [JJAnamorphic Lens](https://github.com/hjmeneses/jjanamorphic-lens)) | `flare` (0–1) |
+| `trace` | A light running along the outline of each letter and its holes, glowing in the text colour (from [Light Trace](https://github.com/hjmeneses/light-trace)) | `trail` (0.05–1), `speed` |
+| `lift` | Floating shadow underneath | `shadow` (0–1) |
+| `pill` | Pill background fitted to the text | `bg=#RRGGBB[AA]` |
+| `glass` | A glass plate that blurs and refracts what is behind it | `bg=#RRGGBB[AA]` (tint), `blur`, `refraction` |
+| `squircle` | Background with superellipse (squircle) corners | `bg=#RRGGBB[AA]` |
+
+Write them in chain order: geometry (`wavy` or `glitch`) → colour (`rainbow`, `aurora`, `crystal` or `gradient`) → `hollow` → `pulse` → `echo` → light (`glow` or `neon`) → `flare` → `trace` → `lift` → background (`pill`, `glass` or `squircle`). Only one from each group in parentheses. If something does not fit, the dock tells you.
+
+`glass` and `crystal` read the scene where the source sits, without the source, just like [Live Glass](https://github.com/hjmeneses/live-glass): they follow the source when you move, scale, rotate or crop it. They cost drawing the scene one more time per frame (once per source, not per heading). What lies underneath inside the same source (other layers) does not show through the glass. Where there is no scene behind (the dock preview, a projector of the source alone) an approximate glass is drawn.
+
+### Entrance and exit animations
+
+Each layer can have its own entrance and exit animation, whole or by line, word or letter. The exit is the entrance played backwards: a layer that rises in drops out the way it came.
+
+![The example scene coming in: the heading word by word, the agenda and the table line by line, ON AIR letter by letter; then it fades out](docs/images/animaciones.webp)
+
+| Type | What it does |
+|---|---|
+| `fade` | Fades in / out |
+| `rise` | Rises from below |
+| `drop` | Drops from above |
+| `slide-left` | Comes in from the right |
+| `slide-right` | Comes in from the left |
+| `pop` | Grows with a small bounce |
+| `zoom` | Comes closer from slightly larger |
+| `wipe` | Is uncovered from left to right |
+| `blur` | Goes from blurred to sharp |
+| `typewriter` | Typewriter: appears letter by letter, without movement |
+
+**By layer, line, word or letter:** with **By** (`by` in the JSON) the animation applies to each line, word or letter separately, one after another: words rise one at a time, letters bounce in a chain. The layer takes the same time whatever the unit: the last piece ends at the end of the Duration. What is not text (an effect's glow, a bullet, a table border) moves with the nearest piece, so the layer at rest is identical.
+
+**When they play:**
+
+- **Entrance:** when the source goes live (you switch to its scene or show it).
+- **Exit with the eye in the Sources list:** on the source, right-click → **Hide Transition** → **Markdown FX: animation**, with the duration you want (for example 1000 ms). While that transition runs OBS keeps drawing the source and each layer's exit is fitted into it. As a **Show Transition** it plays the entrance.
+- **Hotkeys:** in Settings → Hotkeys, each source has **Markdown FX: entrance animation** and **exit animation**. When the exit ends the source is hidden (its eye in Sources turns off) in the scenes on screen; showing it again plays its entrance.
+
+They are picked in the dock's **Animate** tab: with a layer selected, **Entrance** or **Exit**, a card (hovering it plays its animation), **By** (layer, line, word or letter), **Duration** and **Delay**. With Delay the layers come in one after another. **▶ Play entrance / Play exit** plays it for every layer on the dock's canvas (and in **GPU Preview**, with the real render, on a private copy of the source), without touching what is on air. **▶ Play on the source** triggers it on the real OBS source: it shows in OBS's preview and, if the source is on air, in the stream; when an exit ends the source is hidden.
+
+**Launcher.** To trigger animations during a stream without the big dock open, open **Docks → Markdown FX: launcher**: a thin bar with one button per Markdown FX source in the scene on air (in Studio Mode, the Program scene; groups and nested scenes included). ● = visible, ○ = hidden. A click on a hidden source shows it with its entrance; on a visible one it plays its exit and hides it when it ends, even with no hide transition set. While it animates, a thin bar shows the progress and further clicks are ignored. **✎ Panel** opens the Markdown FX dock. Sources that do not fit go to **⋯**.
+
+In the composition (source Properties → Composition JSON) they look like this, on each layer:
+
+```json
+"animIn":  { "type": "rise", "duration": 0.8, "delay": 0, "by": "word" },
+"animOut": { "type": "fade", "duration": 0.5, "delay": 0 }
+```
+
+`by` is `layer` (when missing), `line`, `word` or `letter`.
+
+### Examples
+
+[`examples/`](examples/) has Markdown ready to paste into a layer (stream start, agenda, status table, ON AIR badge) and the full composition of the capture above.
+
+### Installation
+
+Download the latest version from [Releases](https://github.com/hjmeneses/markdown-fx/releases/latest):
+
+- **Windows:** with OBS closed, unzip `markdown-fx-*-windows-x64.zip` into `C:\ProgramData\obs-studio\plugins\` (you get `C:\ProgramData\obs-studio\plugins\markdown-fx\bin` and `\data`).
+- **macOS:** install `markdown-fx-*-macos-universal.pkg`.
+- **Linux (Ubuntu):** `sudo apt install ./markdown-fx-*-x86_64-linux-gnu.deb`.
+
+Open OBS, add a **Markdown FX** source and turn on the dock in **Docks → Markdown FX**.
+
+#### Build
+
+Like the official [OBS plugin template](https://github.com/obsproject/obs-plugintemplate), with Qt:
+
+```powershell
+cmake --preset windows-x64
+cmake --build build_x64 --config RelWithDebInfo
+```
+
+To install what you built, with OBS closed copy `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` to `C:\ProgramData\obs-studio\plugins\markdown-fx\bin\64bit\` and the contents of `build_x64\rundir\RelWithDebInfo\markdown-fx\` to `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
+
+### Platforms
+
+- **Windows:** renders with Direct2D and DirectWrite, and downloads fonts with WinHTTP.
+- **macOS and Linux:** render with QPainter and download with libcurl. They are built in CI. On Linux (Ubuntu 26.04) rendering and font downloads were tested outside OBS; they still need a try inside OBS on Linux and on a Mac.
+
+The renderer is picked at build time with `-DMDFX_RENDERER=d2d` or `qt`. `qt` also works on Windows.
 
 ### Development Transparency & AI Disclosure
 
