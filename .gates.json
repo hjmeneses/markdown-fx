@@ -1,0 +1,12 @@
+{
+  "forbid": [
+    {
+      "why": "el TLS de Qt falla dentro de OBS: descargar con WinHTTP (src/fonts/http-get.cpp)",
+      "pattern": "\\b(QNetworkAccessManager|QSslSocket)\\b",
+      "paths": [
+        "src"
+      ],
+      "why_en": "Qt's TLS fails inside OBS: download with WinHTTP (src/fonts/http-get.cpp)"
+    }
+  ]
+}
