@@ -1,0 +1,16 @@
+{
+  "display_name": "Markdown FX",
+  "id": "com.github.hjmeneses.markdown-fx",
+  "version": "@PLUGIN_VERSION@",
+  "authors": ["hjmeneses"],
+  "name": "markdown-fx",
+  "description": "Animated Markdown titles for OBS: native source with GPU effects and a Canva-style dock",
+  "os_arch": "windows-x64, macos, ubuntu-x86_64",
+  "urls": {
+    "repository": "https://github.com/hjmeneses/markdown-fx",
+    "website": "https://github.com/hjmeneses/markdown-fx",
+    "support": "https://github.com/hjmeneses/markdown-fx/issues"
+  },
+  "has_banner": false,
+  "has_icon": false
+}
