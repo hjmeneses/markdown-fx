@@ -118,7 +118,7 @@ cmake --preset windows-x64
 cmake --build build_x64 --config RelWithDebInfo
 ```
 
-Para instalar lo compilado, con OBS cerrado copia `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` a `C:\ProgramData\obs-studio\plugins\markdown-fx\bin\64bit\` y el contenido de `build_x64\rundir\RelWithDebInfo\markdown-fx\` a `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
+Para instalar lo compilado, con OBS cerrado copia `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` a `C:\ProgramData\obs-studio\plugins\markdown-fx\` y el contenido de `build_x64\rundir\RelWithDebInfo\markdown-fx\` a `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
 
 ## Plataformas
 
@@ -252,7 +252,7 @@ cmake --preset windows-x64
 cmake --build build_x64 --config RelWithDebInfo
 ```
 
-To install what you built, with OBS closed copy `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` to `C:\ProgramData\obs-studio\plugins\markdown-fx\bin\64bit\` and the contents of `build_x64\rundir\RelWithDebInfo\markdown-fx\` to `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
+To install what you built, with OBS closed copy `build_x64\rundir\RelWithDebInfo\markdown-fx.dll` to `C:\ProgramData\obs-studio\plugins\markdown-fx\` and the contents of `build_x64\rundir\RelWithDebInfo\markdown-fx\` to `C:\ProgramData\obs-studio\plugins\markdown-fx\data\`.
 
 ### Platforms
 
