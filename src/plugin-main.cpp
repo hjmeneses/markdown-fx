@@ -21,6 +21,8 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 #include <plugin-support.h>
 
 #include <QMainWindow>
+#include <QShowEvent>
+#include <QVBoxLayout>
 
 #include "dock/launcher-bar.hpp"
 #include "dock/mdfx-dock.hpp"
@@ -29,6 +31,35 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 
 OBS_DECLARE_MODULE()
 OBS_MODULE_USE_DEFAULT_LOCALE(PLUGIN_NAME, "en-US")
+
+namespace {
+
+// Building the editor takes ~1 s (panels, canvas, stylesheet) and OBS spends another ~0.3 s theming it,
+// all on the UI thread while OBS starts. None of it is needed while the dock is closed, so the editor is
+// built the first time the dock is shown.
+class LazyMdfxDock : public QWidget {
+public:
+	explicit LazyMdfxDock(QWidget *parent) : QWidget(parent)
+	{
+		auto *layout = new QVBoxLayout(this);
+		layout->setContentsMargins(0, 0, 0, 0);
+	}
+
+protected:
+	void showEvent(QShowEvent *event) override
+	{
+		if (!dock_) {
+			dock_ = new MdfxDock(this);
+			layout()->addWidget(dock_);
+		}
+		QWidget::showEvent(event);
+	}
+
+private:
+	MdfxDock *dock_ = nullptr;
+};
+
+} // namespace
 
 const char *obs_module_description(void)
 {
@@ -45,7 +76,7 @@ bool obs_module_load(void)
 	mdfx::register_transition();
 
 	auto *main = static_cast<QMainWindow *>(obs_frontend_get_main_window());
-	auto *dock = new MdfxDock(main);
+	auto *dock = new LazyMdfxDock(main);
 	if (!obs_frontend_add_dock_by_id("markdown-fx-dock", obs_module_text("Dock.Title"), dock)) {
 		delete dock;
 		obs_log(LOG_ERROR, "could not add the dock");
