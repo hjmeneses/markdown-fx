@@ -41,6 +41,8 @@ class LazyMdfxDock : public QWidget {
 public:
 	explicit LazyMdfxDock(QWidget *parent) : QWidget(parent)
 	{
+		// The launcher bar finds the dock by this name: the editor inside does not exist until first shown
+		setObjectName("mdfxDockHost");
 		auto *layout = new QVBoxLayout(this);
 		layout->setContentsMargins(0, 0, 0, 0);
 	}

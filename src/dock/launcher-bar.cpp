@@ -39,8 +39,8 @@ namespace mdfx {
 namespace {
 
 constexpr const char *kSourceId = "mdfx_source";
-constexpr const char *kMainDockWidget = "mdfxDock"; // the Markdown FX dock's own widget, inside its QDockWidget
-constexpr int kMaxDepth = 8;                        // nested scenes inside nested scenes...
+constexpr const char *kMainDockWidget = "mdfxDockHost"; // the Markdown FX dock's host widget, inside its QDockWidget
+constexpr int kMaxDepth = 8;                            // nested scenes inside nested scenes...
 
 QString T(const char *key)
 {
