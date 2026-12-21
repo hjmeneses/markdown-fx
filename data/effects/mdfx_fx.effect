@@ -243,29 +243,35 @@ float4 PSGlowBlurH(VertInOut vert_in) : TARGET
 	float step_out = max(1.0, (2.5 * sigma_out) / 16.0);
 	float step_lift = max(1.0, (2.5 * sigma_lift) / 16.0);
 
+	// Only the blurs that are on: glow/neon (light_mode) and lift (shadow_amount). Uniform branches
 	float sum_in = 0.0;
 	float wsum_in = 0.0;
-	for (int i = -12; i <= 12; ++i) {
-		float d = float(i) * step_in;
-		float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
-		sum_in += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
-		wsum_in += w;
-	}
-
 	float sum_out = 0.0;
 	float wsum_out = 0.0;
+	if (light_mode > 0.5) {
+		for (int i = -12; i <= 12; ++i) {
+			float d = float(i) * step_in;
+			float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
+			sum_in += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
+			wsum_in += w;
+		}
+		for (int j = -16; j <= 16; ++j) {
+			float d = float(j) * step_out;
+			float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
+			sum_out += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
+			wsum_out += w;
+		}
+	}
+
 	float sum_lift = 0.0;
 	float wsum_lift = 0.0;
-	for (int j = -16; j <= 16; ++j) {
-		float d = float(j) * step_out;
-		float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
-		sum_out += image.Sample(def_sampler, float2(uv.x + d * inv_w, uv.y)).a * w;
-		wsum_out += w;
-
-		float dl = float(j) * step_lift;
-		float wl = exp(-(dl * dl) / (2.0 * sigma_lift * sigma_lift));
-		sum_lift += image.Sample(def_sampler, float2(uv.x + dl * inv_w, uv.y)).a * wl;
-		wsum_lift += wl;
+	if (shadow_amount > 0.0) {
+		for (int k = -16; k <= 16; ++k) {
+			float dl = float(k) * step_lift;
+			float wl = exp(-(dl * dl) / (2.0 * sigma_lift * sigma_lift));
+			sum_lift += image.Sample(def_sampler, float2(uv.x + dl * inv_w, uv.y)).a * wl;
+			wsum_lift += wl;
+		}
 	}
 
 	return float4(sum_in / max(wsum_in, 0.0001), sum_out / max(wsum_out, 0.0001),
@@ -609,29 +615,35 @@ float4 PSGlowComposite(VertInOut vert_in) : TARGET
 	// The lift shadow sits below the text
 	float lift_off = (content_bounds.w * tex_size.y * 0.12 + 4.0) * inv_h;
 
+	// Same branches as Pass 2: what is off was not blurred and is not read
 	float sum_in = 0.0;
 	float wsum_in = 0.0;
-	for (int i = -12; i <= 12; ++i) {
-		float d = float(i) * step_in;
-		float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
-		sum_in += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).r * w;
-		wsum_in += w;
-	}
-
 	float sum_out = 0.0;
 	float wsum_out = 0.0;
+	if (light_mode > 0.5) {
+		for (int i = -12; i <= 12; ++i) {
+			float d = float(i) * step_in;
+			float w = exp(-(d * d) / (2.0 * sigma_in * sigma_in));
+			sum_in += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).r * w;
+			wsum_in += w;
+		}
+		for (int j = -16; j <= 16; ++j) {
+			float d = float(j) * step_out;
+			float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
+			sum_out += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).g * w;
+			wsum_out += w;
+		}
+	}
+
 	float sum_lift = 0.0;
 	float wsum_lift = 0.0;
-	for (int j = -16; j <= 16; ++j) {
-		float d = float(j) * step_out;
-		float w = exp(-(d * d) / (2.0 * sigma_out * sigma_out));
-		sum_out += glow_blur.Sample(def_sampler, float2(uv.x, uv.y + d * inv_h)).g * w;
-		wsum_out += w;
-
-		float dl = float(j) * step_lift;
-		float wl = exp(-(dl * dl) / (2.0 * sigma_lift * sigma_lift));
-		sum_lift += glow_blur.Sample(def_sampler, float2(uv.x, uv.y - lift_off + dl * inv_h)).b * wl;
-		wsum_lift += wl;
+	if (shadow_amount > 0.0) {
+		for (int k = -16; k <= 16; ++k) {
+			float dl = float(k) * step_lift;
+			float wl = exp(-(dl * dl) / (2.0 * sigma_lift * sigma_lift));
+			sum_lift += glow_blur.Sample(def_sampler, float2(uv.x, uv.y - lift_off + dl * inv_h)).b * wl;
+			wsum_lift += wl;
+		}
 	}
 
 	float blur_in = sum_in / max(wsum_in, 0.0001);

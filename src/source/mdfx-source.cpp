@@ -1096,28 +1096,33 @@ void draw_heading_fx(MdfxSource *ctx, GpuHeading &h, float layer_x, float layer_
 	if (h.fx.has_flare && h.fx.flare > 0.0f)
 		h.flare_frame = render_flare(ctx, h, fx_tex, opacity, dx, dy);
 
-	// Pass 2: horizontal Gaussian blur of Pass 1 alpha (glow, neon, lift) -> rt_blur
-	gs_texrender_reset(h.rt_blur);
-	if (!gs_texrender_begin(h.rt_blur, h.tex_width, h.tex_height))
-		return;
-	gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
-	gs_ortho(0.0f, w, 0.0f, hh, -100.0f, 100.0f);
-	gs_matrix_push();
-	gs_matrix_identity();
-	gs_blend_state_push();
-	gs_enable_blending(false);
-	// gs_technique_end() clears every parameter value: set them again for each pass
-	set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
-	gs_effect_set_texture(ctx->fx_params.image, fx_tex);
-	while (gs_effect_loop(ctx->fx_effect, "GlowBlurH"))
-		gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
-	gs_blend_state_pop();
-	gs_matrix_pop();
-	gs_texrender_end(h.rt_blur);
+	// Pass 2: horizontal Gaussian blur of Pass 1 alpha (glow, neon, lift) -> rt_blur. Skipped when no
+	// glow, neon or lift is on (pill, glass, echo, flare…): Pass 3 then reads none of it
+	const bool needs_blur = h.fx.has_glow || h.fx.has_neon || (h.fx.has_lift && h.fx.shadow > 0.0f);
+	gs_texture_t *blur_tex = fx_tex;
+	if (needs_blur) {
+		gs_texrender_reset(h.rt_blur);
+		if (!gs_texrender_begin(h.rt_blur, h.tex_width, h.tex_height))
+			return;
+		gs_clear(GS_CLEAR_COLOR, &clear_col, 0.0f, 0);
+		gs_ortho(0.0f, w, 0.0f, hh, -100.0f, 100.0f);
+		gs_matrix_push();
+		gs_matrix_identity();
+		gs_blend_state_push();
+		gs_enable_blending(false);
+		// gs_technique_end() clears every parameter value: set them again for each pass
+		set_heading_uniforms(ctx->fx_params, h, opacity, ctx->glass, dx, dy);
+		gs_effect_set_texture(ctx->fx_params.image, fx_tex);
+		while (gs_effect_loop(ctx->fx_effect, "GlowBlurH"))
+			gs_draw_sprite(fx_tex, 0, h.tex_width, h.tex_height);
+		gs_blend_state_pop();
+		gs_matrix_pop();
+		gs_texrender_end(h.rt_blur);
 
-	gs_texture_t *blur_tex = gs_texrender_get_texture(h.rt_blur);
-	if (!blur_tex)
-		return;
+		blur_tex = gs_texrender_get_texture(h.rt_blur);
+		if (!blur_tex)
+			return;
+	}
 
 	// Pass 3: vertical blur + composite (backdrop, lift, echo, glow/neon, text) -> OBS
 	gs_matrix_push();
