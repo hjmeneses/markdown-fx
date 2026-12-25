@@ -17,6 +17,7 @@ with this program. If not, see <https://www.gnu.org/licenses/>
 */
 
 #include "mdfx-source.hpp"
+#include "canvas-color.h"
 
 #include "fonts/font-catalog.hpp"
 #include "fonts/font-registry.hpp"
@@ -301,6 +302,7 @@ struct MdfxSource {
 	// reference to the scene is kept: releasing the last strong reference of a scene from the
 	// video thread would destroy it there and hang OBS on exit.
 	gs_texrender_t *scene_rt = nullptr;
+	gs_texrender_t *canvas_rt = nullptr; // only on a 10-bit canvas (canvas-color.h)
 	obs_weak_source_t *scene_weak = nullptr;
 	matrix4 xform = {};         // source px -> scene px
 	bool uses_scene = false;    // some heading has glass or crystal
@@ -1505,6 +1507,8 @@ void source_destroy(void *data)
 	}
 	gs_texrender_destroy(ctx->scene_rt);
 	ctx->scene_rt = nullptr;
+	gs_texrender_destroy(ctx->canvas_rt);
+	ctx->canvas_rt = nullptr;
 	obs_leave_graphics();
 	obs_weak_source_release(ctx->scene_weak);
 	ctx->scene_weak = nullptr;
@@ -1696,6 +1700,12 @@ void source_video_render(void *data, gs_effect_t *)
 	if (anim.phase == AnimPhase::Gone)
 		return;
 
+	const bool converted = canvas_begin(&ctx->canvas_rt, comp_snapshot.canvas_width, comp_snapshot.canvas_height);
+	// On an HDR canvas OBS calls this with blending turned off: without this, each layer erased the
+	// ones under it and the background
+	gs_blend_state_push();
+	gs_enable_blending(true);
+
 	// Optional solid canvas background
 	if (comp_snapshot.background.a > 0) {
 		gs_effect_t *solid = obs_get_base_effect(OBS_EFFECT_SOLID);
@@ -1707,7 +1717,7 @@ void source_video_render(void *data, gs_effect_t *)
 			 static_cast<float>(comp_snapshot.background.a) / 255.0f);
 		gs_effect_set_vec4(color_param, &bg);
 		gs_blend_state_push();
-		gs_blend_function(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA);
+		gs_blend_function_separate(GS_BLEND_SRCALPHA, GS_BLEND_INVSRCALPHA, GS_BLEND_ONE, GS_BLEND_INVSRCALPHA);
 		while (gs_effect_loop(solid, "Solid"))
 			gs_draw_sprite(nullptr, 0, comp_snapshot.canvas_width, comp_snapshot.canvas_height);
 		gs_blend_state_pop();
@@ -1734,6 +1744,10 @@ void source_video_render(void *data, gs_effect_t *)
 		else
 			draw_layer(ctx, gl, lx, ly, op);
 	}
+
+	gs_blend_state_pop();
+	if (converted)
+		canvas_end(ctx->canvas_rt);
 }
 
 } // namespace

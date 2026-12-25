@@ -95,22 +95,41 @@ void transition_start(void *data)
 void render_cb(void *data, gs_texture_t *a, gs_texture_t *b, float t, uint32_t cx, uint32_t cy)
 {
 	auto *ctx = static_cast<AnimTransition *>(data);
+	// 10-bit and HDR canvases are linear light: the textures are read as such, like the Fade of OBS
+	const bool linear = gs_get_color_space() != GS_CS_SRGB;
+	const auto set_texture = linear ? gs_effect_set_texture_srgb : gs_effect_set_texture;
+	const bool previous = gs_framebuffer_srgb_enabled();
+	gs_enable_framebuffer_srgb(linear);
 	if (a && b && ctx->effect) {
-		gs_effect_set_texture(ctx->tex_a, a);
-		gs_effect_set_texture(ctx->tex_b, b);
+		set_texture(ctx->tex_a, a);
+		set_texture(ctx->tex_b, b);
 		gs_effect_set_float(ctx->fade_t, t);
 		while (gs_effect_loop(ctx->effect, "Fade"))
 			gs_draw_sprite(nullptr, 0, cx, cy);
-		return;
+	} else if (a || b) {
+		// One side only (show / hide of an item): it is drawn as it is, its animation does the rest
+		gs_texture_t *tex = a ? a : b;
+		gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
+		set_texture(gs_effect_get_param_by_name(def, "image"), tex);
+		while (gs_effect_loop(def, "Draw"))
+			gs_draw_sprite(tex, 0, cx, cy);
 	}
-	// One side only (show / hide of an item): it is drawn as it is, its animation does the rest
-	gs_texture_t *tex = a ? a : b;
-	if (!tex)
-		return;
-	gs_effect_t *def = obs_get_base_effect(OBS_EFFECT_DEFAULT);
-	gs_effect_set_texture(gs_effect_get_param_by_name(def, "image"), tex);
-	while (gs_effect_loop(def, "Draw"))
-		gs_draw_sprite(tex, 0, cx, cy);
+	gs_enable_framebuffer_srgb(previous);
+}
+
+// The color space of the scenes (or of the item): without it an HDR canvas got its picture as SDR all
+// the time, because the program goes through the chosen scene transition even at rest
+gs_color_space transition_color_space(void *data, size_t count, const gs_color_space *preferred)
+{
+	auto *ctx = static_cast<AnimTransition *>(data);
+	const gs_color_space own = obs_transition_video_get_color_space(ctx->source);
+	gs_color_space space = own;
+	for (size_t i = 0; i < count; ++i) {
+		space = preferred[i];
+		if (space == own)
+			break;
+	}
+	return space;
 }
 
 void transition_video_render(void *data, gs_effect_t *)
@@ -155,6 +174,7 @@ void register_transition()
 	info.create = transition_create;
 	info.destroy = transition_destroy;
 	info.video_render = transition_video_render;
+	info.video_get_color_space = transition_color_space;
 	info.audio_render = transition_audio_render;
 	info.transition_start = transition_start;
 	obs_register_source(&info);

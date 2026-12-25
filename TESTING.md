@@ -42,6 +42,8 @@ Sin prueba en ejecución: solo compila en el CI. Revisar a mano en una Mac cuand
 
 **Shaders revisados:** `data/effects/mdfx_anim.effect`, `data/effects/mdfx_fx.effect`, `data/effects/mdfx_trace.effect`
 
+**A mano:** si tocas el código que dibuja, míralo con Configuración → Avanzado → Formato de color en P010, con espacio de color Rec. 709 y con Rec. 2100 (PQ): los colores deben coincidir con NV12 (`canvas-color.h`). Lo semitransparente se ve un poco distinto, porque ahí OBS mezcla en luz lineal, pero igual en los dos.
+
 **Reglas** (`.gates.json`, fallan el push si aparecen):
 - `\b(QNetworkAccessManager|QSslSocket)\b` en `src`: el TLS de Qt falla dentro de OBS: descargar con WinHTTP (src/fonts/http-get.cpp)
 
@@ -84,6 +86,8 @@ No runtime test: it only builds in CI. Check by hand on a Mac when UI or graphic
 - transition `mdfx_anim_transition`
 
 **Shaders checked:** `data/effects/mdfx_anim.effect`, `data/effects/mdfx_fx.effect`, `data/effects/mdfx_trace.effect`
+
+**By hand:** if you touch the drawing code, look at it with Settings → Advanced → Color format on P010, with color space Rec. 709 and with Rec. 2100 (PQ): the colors must match NV12 (`canvas-color.h`). Half-transparent parts look a little different, because OBS blends them in linear light there, but the same in both.
 
 **Rules** (`.gates.json`, they block the push if found):
 - `\b(QNetworkAccessManager|QSslSocket)\b` in `src`: Qt's TLS fails inside OBS: download with WinHTTP (src/fonts/http-get.cpp)
